@@ -2,6 +2,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/routing/app_routes.dart';
@@ -94,6 +95,10 @@ class _DashboardSubjectViewState extends State<DashboardSubjectView> {
     }).toList();
   }
 
+  // ============================================================
+  // BUILD
+  // ============================================================
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -117,7 +122,7 @@ class _DashboardSubjectViewState extends State<DashboardSubjectView> {
                 // BARRE DE RECHERCHE
                 _buildSearchBar(isDark),
 
-                // LISTE DES VIDÉOS
+                // GRILLE DES VIDÉOS (RESPONSIVE)
                 Expanded(
                   child: Consumer<VideoProvider>(
                     builder: (context, provider, _) {
@@ -138,29 +143,62 @@ class _DashboardSubjectViewState extends State<DashboardSubjectView> {
                         return _buildEmpty(isDark);
                       }
 
-                      return ListView.builder(
-                        padding: const EdgeInsets.all(16),
-                        itemCount: filteredVideos.length,
-                        itemBuilder: (context, index) {
-                          final video = filteredVideos[index];
-                          return Padding(
-                            padding: const EdgeInsets.only(bottom: 12),
-                            child: VideoCard(
-                              video: video,
-                              subjectColor: isDark
-                                  ? Colors.white
-                                  : AppColors.textPrimary,
-                              onTap: () => _openVideo(video),
-                            ),
-                          );
-                        },
-                      );
+                      return _buildVideosGrid(filteredVideos, isDark);
                     },
                   ),
                 ),
               ],
             ),
           ),
+        );
+      },
+    );
+  }
+
+  // ============================================================
+  // GRILLE RESPONSIVE
+  // ============================================================
+
+  Widget _buildVideosGrid(List<VideoScript> videos, bool isDark) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Calcul du nombre de colonnes selon la largeur
+        int crossAxisCount;
+        if (constraints.maxWidth >= 1100) {
+          crossAxisCount = 3;   // Desktop
+        } else if (constraints.maxWidth >= 700) {
+          crossAxisCount = 2;   // Tablette
+        } else {
+          crossAxisCount = 1;   // Mobile
+        }
+
+        // Ratio d'aspect adapté à la taille
+        final aspectRatio = constraints.maxWidth < 700 ? 1.5 : 1.3;
+
+        // Padding horizontal adaptatif
+        final horizontalPadding =
+            constraints.maxWidth >= 1100 ? 24.0 : 16.0;
+
+        return GridView.builder(
+          padding: EdgeInsets.symmetric(
+            horizontal: horizontalPadding,
+            vertical: 16,
+          ),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: crossAxisCount,
+            crossAxisSpacing: 16,
+            mainAxisSpacing: 20,
+            childAspectRatio: aspectRatio,
+          ),
+          itemCount: videos.length,
+          itemBuilder: (context, index) {
+            final video = videos[index];
+            return VideoCard(
+              video: video,
+              subjectColor: isDark ? Colors.white : AppColors.textPrimary,
+              onTap: () => _openVideo(video),
+            );
+          },
         );
       },
     );
@@ -502,7 +540,7 @@ class _DashboardSubjectViewState extends State<DashboardSubjectView> {
   }
 
   // ============================================================
-  // ACTIONS (une seule fois !)
+  // ACTIONS
   // ============================================================
 
   void _openVideo(VideoScript video) {

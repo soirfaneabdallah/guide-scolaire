@@ -1,7 +1,6 @@
 // frontend/lib/features/videos/presentation/widgets/video_card.dart
 
 import 'package:flutter/material.dart';
-import '../../../../core/constants/app_colors.dart';
 import '../../domain/entities/video_script.dart';
 
 class VideoCard extends StatelessWidget {
@@ -10,153 +9,352 @@ class VideoCard extends StatelessWidget {
     required this.video,
     required this.subjectColor,
     required this.onTap,
+    this.authorName,
+    this.authorAvatar,
+    this.viewsCount,
+    this.publishedAt,
   });
 
   final VideoScript video;
   final Color subjectColor;
   final VoidCallback onTap;
+  final String? authorName;
+  final String? authorAvatar;
+  final int? viewsCount;
+  final String? publishedAt;
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final textPrimary = isDark ? Colors.white : const Color(0xFF0F0F0F);
+    final textSecondary =
+        isDark ? const Color(0xFFAAAAAA) : const Color(0xFF606060);
     final progress = video.userProgress?.watchedSeconds ?? 0;
     final total = video.estimatedDurationSeconds.toDouble();
-    final progressPercent = total > 0 ? (progress / total).clamp(0.0, 1.0) : 0.0;
+    final progressPercent =
+        total > 0 ? (progress / total).clamp(0.0, 1.0) : 0.0;
     final isCompleted = video.userProgress?.completed ?? false;
 
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: isDark ? AppColors.surfaceDark : Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: isDark ? AppColors.borderDark : AppColors.border,
-          ),
-        ),
-        child: Row(
-          children: [
-            // Thumbnail
-            Container(
-              width: 100,
-              height: 70,
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [
-                    subjectColor.withOpacity(0.8),
-                    subjectColor.withOpacity(0.5),
-                  ],
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.all(4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // ✅ Miniature : prend l'espace disponible
+              Expanded(
+                child: _buildThumbnail(
+                  subjectColor: subjectColor,
+                  isCompleted: isCompleted,
+                  progressPercent: progressPercent,
+                  duration: video.formattedDuration,
                 ),
-                borderRadius: BorderRadius.circular(12),
               ),
-              child: Stack(
-                children: [
-                  const Center(
-                    child: Icon(
-                      Icons.play_circle_outline,
-                      color: Colors.white,
-                      size: 32,
-                    ),
-                  ),
-                  if (isCompleted)
-                    Positioned(
-                      top: 4,
-                      right: 4,
-                      child: Container(
-                        padding: const EdgeInsets.all(2),
-                        decoration: const BoxDecoration(
-                          color: Colors.white,
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(
-                          Icons.check,
-                          color: subjectColor,
-                          size: 12,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 12),
+              const SizedBox(height: 8),
 
-            // Infos
-            Expanded(
-              child: Column(
+              // ✅ Infos : hauteur minimale
+              Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    video.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: isDark ? AppColors.textWhite : AppColors.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.timer_outlined,
-                        size: 12,
-                        color: AppColors.textSecondary,
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        video.formattedDuration,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      if (video.ratingAverage > 0) ...[
-                        Icon(
-                          Icons.star,
-                          size: 12,
-                          color: Colors.amber[700],
-                        ),
-                        const SizedBox(width: 2),
+                  _buildAvatar(subjectColor, authorAvatar),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
                         Text(
-                          video.ratingAverage.toStringAsFixed(1),
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: AppColors.textSecondary,
+                          video.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13,
+                            height: 1.25,
+                            fontWeight: FontWeight.w600,
+                            color: textPrimary,
+                            letterSpacing: -0.2,
                           ),
                         ),
+                        const SizedBox(height: 3),
+                        Text(
+                          authorName ?? 'E-learningAI',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: textSecondary,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                '${_formatViews(viewsCount ?? video.viewsCount)} vues',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: textSecondary,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              '•',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: textSecondary,
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                publishedAt ?? _formatDate(video.createdAt),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: textSecondary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ],
-                    ],
-                  ),
-                  if (progressPercent > 0 && !isCompleted) ...[
-                    const SizedBox(height: 6),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(4),
-                      child: LinearProgressIndicator(
-                        value: progressPercent,
-                        minHeight: 4,
-                        backgroundColor: isDark
-                            ? AppColors.borderDark
-                            : AppColors.border,
-                        valueColor: AlwaysStoppedAnimation(subjectColor),
-                      ),
                     ),
-                  ],
+                  ),
+                  _buildMenuButton(isDark),
                 ],
               ),
-            ),
-            const SizedBox(width: 8),
-            Icon(
-              Icons.arrow_forward_ios,
-              size: 14,
-              color: AppColors.textTertiary,
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
+  }
+
+  // ============================================================
+  // MINIATURE 16:9
+  // ============================================================
+
+  Widget _buildThumbnail({
+    required Color subjectColor,
+    required bool isCompleted,
+    required double progressPercent,
+    required String duration,
+  }) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  subjectColor,
+                  subjectColor.withValues(alpha: 0.7),
+                ],
+              ),
+            ),
+          ),
+          if (video.thumbnailUrl != null)
+            Positioned.fill(
+              child: Image.network(
+                video.thumbnailUrl!,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+              ),
+            ),
+          Center(
+            child: Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.5),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.play_arrow_rounded,
+                color: Colors.white,
+                size: 32,
+              ),
+            ),
+          ),
+          if (isCompleted)
+            Positioned(
+              top: 8,
+              left: 8,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.8),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.check_circle,
+                        color: Colors.white, size: 12),
+                    SizedBox(width: 4),
+                    Text(
+                      'Terminé',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          Positioned(
+            bottom: 8,
+            right: 8,
+            child: Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 6,
+                vertical: 3,
+              ),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.8),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Text(
+                duration,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+          if (progressPercent > 0 && !isCompleted)
+            Positioned(
+              bottom: 0,
+              left: 0,
+              right: 0,
+              child: Container(
+                height: 3,
+                color: Colors.white.withValues(alpha: 0.3),
+                child: FractionallySizedBox(
+                  alignment: Alignment.centerLeft,
+                  widthFactor: progressPercent,
+                  child: Container(color: const Color(0xFFFF0000)),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  // ============================================================
+  // AVATAR
+  // ============================================================
+
+  Widget _buildAvatar(Color color, String? avatar) {
+    if (avatar != null && avatar.isNotEmpty) {
+      if (avatar.startsWith('http')) {
+        return CircleAvatar(
+          radius: 14,
+          backgroundImage: NetworkImage(avatar),
+          backgroundColor: color,
+        );
+      }
+      return CircleAvatar(
+        radius: 14,
+        backgroundColor: color.withValues(alpha: 0.2),
+        child: Text(
+          avatar,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+            color: color,
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      width: 28,
+      height: 28,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [color, color.withValues(alpha: 0.7)],
+        ),
+        shape: BoxShape.circle,
+      ),
+      child: const Center(
+        child: Icon(Icons.school_rounded, color: Colors.white, size: 14),
+      ),
+    );
+  }
+
+  // ============================================================
+  // MENU
+  // ============================================================
+
+  Widget _buildMenuButton(bool isDark) {
+    return SizedBox(
+      width: 24,
+      height: 24,
+      child: IconButton(
+        padding: EdgeInsets.zero,
+        icon: Icon(
+          Icons.more_vert_rounded,
+          size: 18,
+          color: isDark ? Colors.white70 : Colors.black54,
+        ),
+        onPressed: () {},
+      ),
+    );
+  }
+
+  // ============================================================
+  // UTILITAIRES
+  // ============================================================
+
+  String _formatViews(int views) {
+    if (views < 1000) return '$views';
+    if (views < 1000000) {
+      return '${(views / 1000).toStringAsFixed(1).replaceAll('.0', '')} k';
+    }
+    return '${(views / 1000000).toStringAsFixed(1).replaceAll('.0', '')} M';
+  }
+
+  String _formatDate(DateTime? date) {
+    if (date == null) return '';
+    final now = DateTime.now();
+    final diff = now.difference(date);
+    if (diff.inDays < 1) {
+      if (diff.inHours < 1) {
+        if (diff.inMinutes < 1) return 'à l\'instant';
+        return 'il y a ${diff.inMinutes} min';
+      }
+      return 'il y a ${diff.inHours} h';
+    }
+    if (diff.inDays < 7) return 'il y a ${diff.inDays} j';
+    if (diff.inDays < 30) {
+      return 'il y a ${(diff.inDays / 7).floor()} sem.';
+    }
+    if (diff.inDays < 365) {
+      return 'il y a ${(diff.inDays / 30).floor()} mois';
+    }
+    return 'il y a ${(diff.inDays / 365).floor()} an(s)';
   }
 }

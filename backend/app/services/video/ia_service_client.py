@@ -5,7 +5,7 @@
 
 import logging
 from typing import Optional
-
+from ...core.config import settings
 import httpx
 
 logger = logging.getLogger(__name__)
@@ -14,7 +14,11 @@ logger = logging.getLogger(__name__)
 class IAServiceClient:
     """Client HTTP vers ia-service (localhost:8002)."""
 
-    BASE_URL = "http://localhost:8002"
+    BASE_URL = settings.IA_SERVICE_URL
+
+    # ============================================================
+    # GÉNÉRATION DE SCRIPT COMPLET
+    # ============================================================
 
     async def generate_script(
         self,
@@ -44,7 +48,7 @@ class IAServiceClient:
             }
         ou None en cas d'échec.
         """
-        async with httpx.AsyncClient(timeout=600.0) as client:
+        async with httpx.AsyncClient(timeout=3600.0) as client:
             try:
                 resp = await client.post(
                     f"{self.BASE_URL}/api/script/generate",
@@ -70,9 +74,13 @@ class IAServiceClient:
                 logger.error(f"❌ [IA] generate_script échoué: {e}")
                 return None
 
+    # ============================================================
+    # SYNTHÈSE VOCALE (Edge TTS)
+    # ============================================================
+
     async def synthesize_tts(self, text: str, lang: str = "fr") -> Optional[bytes]:
         """Synthétise la narration en audio (MP3 bytes)."""
-        async with httpx.AsyncClient(timeout=120.0) as client:
+        async with httpx.AsyncClient(timeout=3600.0) as client:
             try:
                 resp = await client.post(
                     f"{self.BASE_URL}/api/tts/synthesize",
@@ -84,6 +92,10 @@ class IAServiceClient:
                 logger.error(f"❌ [IA] synthesize_tts échoué: {e}")
                 return None
 
+    # ============================================================
+    # RENDU MANIM → MP4
+    # ============================================================
+
     async def render_manim(
         self,
         code: str,
@@ -91,7 +103,7 @@ class IAServiceClient:
         quality: str = "l",
     ) -> Optional[bytes]:
         """Rend le code Manim en MP4 (bytes)."""
-        async with httpx.AsyncClient(timeout=300.0) as client:
+        async with httpx.AsyncClient(timeout=3600.0) as client:
             try:
                 resp = await client.post(
                     f"{self.BASE_URL}/api/manim/render",
@@ -105,4 +117,197 @@ class IAServiceClient:
                 return resp.content
             except Exception as e:
                 logger.error(f"❌ [IA] render_manim échoué: {e}")
+                return None
+
+    # ============================================================
+    # RÉPONSE À UNE QUESTION (commentaires)
+    # ============================================================
+
+    async def answer_question(
+        self,
+        script_id: str,
+        question: str,
+        video_title: str,
+        scenes: list,
+    ) -> Optional[str]:
+        """
+        Demande à l'IA de répondre à une question posée en commentaire.
+
+        Contexte fourni :
+        - Le titre de la vidéo
+        - Les scènes (narration + titres) pour contexte
+        - La question de l'utilisateur
+
+        Retourne la réponse texte de l'IA, ou None en cas d'échec.
+        """
+        async with httpx.AsyncClient(timeout=3600.0) as client:
+            try:
+                # On n'envoie que le contexte utile (titres + narrations)
+                # pour éviter de saturer le contexte LLM avec le code Manim.
+                light_scenes = [
+                    {
+                        "index": s.get("index", i),
+                        "title": s.get("title", ""),
+                        "narration": s.get("narration", ""),
+                        "archetype": s.get("archetype", "_generic"),
+                    }
+                    for i, s in enumerate(scenes)
+                ]
+
+                resp = await client.post(
+                    f"{self.BASE_URL}/api/script/answer",
+                    json={
+                        "script_id": script_id,
+                        "question": question,
+                        "video_title": video_title,
+                        "scenes": light_scenes,
+                    },
+                )
+                resp.raise_for_status()
+                data = resp.json()
+                answer = data.get("answer")
+                if answer:
+                    logger.info(
+                        f"✅ [IA] Réponse générée ({len(answer)} caractères)"
+                    )
+                return answer
+            except httpx.HTTPStatusError as e:
+                logger.error(
+                    f"❌ [IA] answer_question HTTP {e.response.status_code}: "
+                    f"{e.response.text[:200]}"
+                )
+                return None
+            except Exception as e:
+                logger.error(f"❌ [IA] answer_question échoué: {e}")
+                return None
+
+    # ============================================================
+    # IDENTIFIER LA SCÈNE CONCERNÉE PAR UN SIGNALEMENT
+    # ============================================================
+
+    async def identify_scene(
+        self,
+        scenes: list,
+        report: str,
+    ) -> Optional[int]:
+        """
+        Demande à l'IA d'identifier la scène concernée par un signalement.
+
+        Exemple :
+        - Signalement : "La formule de Pythagore est fausse"
+        - IA identifie : scène 2 ("Théorème de Pythagore")
+
+        Retourne l'index de la scène (0-based), ou None si incertain.
+        """
+        async with httpx.AsyncClient(timeout=3600.0) as client:
+            try:
+                light_scenes = [
+                    {
+                        "index": s.get("index", i),
+                        "title": s.get("title", ""),
+                        "narration": s.get("narration", ""),
+                    }
+                    for i, s in enumerate(scenes)
+                ]
+
+                resp = await client.post(
+                    f"{self.BASE_URL}/api/script/identify-scene",
+                    json={
+                        "scenes": light_scenes,
+                        "report": report,
+                    },
+                )
+                resp.raise_for_status()
+                data = resp.json()
+                idx = data.get("scene_index")
+                if idx is not None:
+                    logger.info(f"✅ [IA] Scène identifiée : {idx}")
+                else:
+                    logger.warning("⚠️ [IA] Aucune scène identifiée pour le signalement")
+                return idx
+            except httpx.HTTPStatusError as e:
+                logger.error(
+                    f"❌ [IA] identify_scene HTTP {e.response.status_code}: "
+                    f"{e.response.text[:200]}"
+                )
+                return None
+            except Exception as e:
+                logger.error(f"❌ [IA] identify_scene échoué: {e}")
+                return None
+
+    # ============================================================
+    # RÉGÉNÉRER UNE SCÈNE AVEC FEEDBACK
+    # ============================================================
+
+    async def regenerate_scene(
+        self,
+        script_id: str,
+        scene_index: int,
+        scene: dict,
+        feedback: str,
+        video_title: str,
+    ) -> Optional[dict]:
+        """
+        Demande à l'IA de régénérer une scène spécifique avec un feedback.
+
+        Contexte fourni :
+        - La scène actuelle (narration + code Manim)
+        - Le feedback utilisateur
+        - Le titre de la vidéo
+
+        Retourne la nouvelle scène (au format identique à celle d'origine),
+        ou None en cas d'échec.
+        """
+        async with httpx.AsyncClient(timeout=3600.0) as client:
+            try:
+                resp = await client.post(
+                    f"{self.BASE_URL}/api/script/regenerate-scene",
+                    json={
+                        "script_id": script_id,
+                        "scene_index": scene_index,
+                        "scene": scene,
+                        "feedback": feedback,
+                        "video_title": video_title,
+                    },
+                )
+                resp.raise_for_status()
+                data = resp.json()
+                new_scene = data.get("scene")
+                if new_scene:
+                    logger.info(
+                        f"✅ [IA] Scène {scene_index} régénérée "
+                        f"({len(new_scene.get('manim_code', ''))} car. de code)"
+                    )
+                return new_scene
+            except httpx.HTTPStatusError as e:
+                logger.error(
+                    f"❌ [IA] regenerate_scene HTTP {e.response.status_code}: "
+                    f"{e.response.text[:200]}"
+                )
+                return None
+            except Exception as e:
+                logger.error(f"❌ [IA] regenerate_scene échoué: {e}")
+                return None
+    async def generate_thumbnail(
+        self,
+        title: str,
+        subject: str,
+        concept: str,
+    ) -> Optional[bytes]:
+        """Demande à ia-service de générer une miniature (PNG bytes)."""
+        async with httpx.AsyncClient(timeout=180.0) as client:
+            try:
+                resp = await client.post(
+                    f"{self.BASE_URL}/api/thumbnail/generate",
+                    json={
+                        "title": title,
+                        "subject": subject,
+                        "concept": concept,
+                    },
+                )
+                resp.raise_for_status()
+                logger.info(f"✅ [IA] Miniature reçue ({len(resp.content)} octets)")
+                return resp.content
+            except Exception as e:
+                logger.error(f"❌ [IA] generate_thumbnail: {type(e).__name__}: {e}")
                 return None

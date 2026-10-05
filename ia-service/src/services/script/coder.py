@@ -7,6 +7,7 @@ import re
 import logging
 
 from src.services.llm.qwen import QwenLLM
+from src.services.llm.ollama_client import OllamaClient
 from src.prompts.coder_prompts import build_coder_prompt
 
 logger = logging.getLogger(__name__)
@@ -16,7 +17,7 @@ class CoderService:
     """Génère le code Manim pour chaque scène"""
 
     def __init__(self):
-        self.llm = QwenLLM()
+        self.llm = OllamaClient()
 
     async def code(
         self,
@@ -40,7 +41,7 @@ class CoderService:
         response = await self.llm.generate(
             prompt=f"{system}\n\n{user}",
             temperature=0.3,
-            max_tokens=4096,  # Plus de tokens pour code détaillé
+            max_new_tokens=1096,  # Plus de tokens pour code détaillé
         )
 
         code = self._extract_code(response)

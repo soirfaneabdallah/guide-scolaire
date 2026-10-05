@@ -17,8 +17,12 @@ from sqlalchemy.orm import Session
 from typing import Optional, List
 from datetime import datetime
 import logging
+import asyncio
+import threading
+import traceback
 
 from ....core.database import get_db
+from ....core.paths import THUMBNAILS_DIR
 from ....core.dependencies import (
     get_current_active_user,
     get_current_user_from_query_or_header,
@@ -54,8 +58,333 @@ router = APIRouter(prefix="/videos", tags=["Videos"])
 
 
 # ============================================================
-# ⚠️ ORDRE IMPORTANT : Routes statiques AVANT la route dynamique /{script_id}
+# WORKER 1 : GÉNÉRATION DE SCRIPT (6-10 min)
 # ============================================================
+
+async def _process_video_job(job_id: str):
+    """
+    Traite un job de génération en arrière-plan.
+
+    Pipeline :
+      1. Appel ia-service → /api/script/generate (6-10 min)
+      2. Créer le VideoScript en BDD
+      3. Marquer le job READY
+      4. Lancer le worker de miniature (thread séparé)
+
+    ⚠️ AUCUNE vidéo MP4 n'est générée ici.
+    ⚠️ La miniature est générée APRÈS, dans un thread séparé.
+    """
+    from ....core.database import SessionLocal
+    import re
+
+    logger.critical(f"🚨🚨🚨 [VideoWorker] DÉMARRAGE POUR JOB {job_id} 🚨🚨🚨")
+
+    def _extract_class_name(code: str, fallback: str = "MainScene") -> str:
+        if not code:
+            return fallback
+        match = re.search(r'class\s+(\w+)\s*\(', code)
+        return match.group(1) if match else fallback
+
+    db = SessionLocal()
+    try:
+        # ------------------------------------------------------------
+        # Récupération du job
+        # ------------------------------------------------------------
+        job = db.query(VideoJob).filter_by(id=job_id).first()
+
+        if not job:
+            logger.critical(f"❌ [VideoWorker] Job {job_id} INTROUVABLE")
+            return
+
+        logger.critical(
+            f"✅ [VideoWorker] Job trouvé : {job.id} | "
+            f"status={job.status} | subject_id={job.subject_id}"
+        )
+
+        if job.status == JobStatusModel.CANCELLED:
+            logger.critical(f"🚫 [VideoWorker] Job {job_id} annulé")
+            return
+
+        # ------------------------------------------------------------
+        # ÉTAPE 1 : Génération du script via ia-service
+        # ------------------------------------------------------------
+        logger.critical(f"📝 [VideoWorker] ÉTAPE 1 : Appel ia-service...")
+
+        job.status = JobStatusModel.GENERATING_CODE
+        job.progress = 10
+        job.started_at = datetime.utcnow()
+        db.commit()
+
+        requested_scenes = 4
+
+        ia = IAServiceClient()
+        script_data = await ia.generate_script(
+            prompt=job.prompt_context,
+            duration_seconds=job.estimated_duration_seconds or 180,
+            n_scenes=requested_scenes,
+        )
+
+        if not script_data or not script_data.get("scenes"):
+            logger.critical(f"❌ [VideoWorker] ia-service n'a pas retourné de script")
+            job.status = JobStatusModel.FAILED
+            job.error_message = "ia-service n'a pas pu générer le script"
+            job.error_code = "IA_SERVICE_FAILED"
+            db.commit()
+            return
+
+        scenes = script_data["scenes"]
+        logger.critical(f"✅ [VideoWorker] Script reçu : {len(scenes)} scènes")
+
+        if len(scenes) > requested_scenes:
+            scenes = scenes[:requested_scenes]
+
+        # ------------------------------------------------------------
+        # ÉTAPE 2 : Enrichir les scènes
+        # ------------------------------------------------------------
+        logger.critical(f"🎨 [VideoWorker] ÉTAPE 2 : Enrichissement...")
+
+        enriched_scenes = []
+        for i, scene in enumerate(scenes):
+            manim_code = scene.get("manim_code", "")
+            class_name = (
+                scene.get("class_name")
+                or _extract_class_name(manim_code, f"Scene{i:02d}")
+            )
+
+            enriched_scenes.append({
+                "id": scene.get("id", f"scene_{i+1}"),
+                "order": scene.get("order", i + 1),
+                "title": scene.get("title", f"Scène {i+1}"),
+                "concept": scene.get("concept", job.prompt_context),
+                "narration": scene.get("narration", ""),
+                "manim_code": manim_code,
+                "class_name": class_name,
+                "estimated_duration": scene.get("estimated_duration", 60),
+            })
+
+        # ------------------------------------------------------------
+        # ÉTAPE 3 : Création du VideoScript
+        # ------------------------------------------------------------
+        logger.critical(f"💾 [VideoWorker] ÉTAPE 3 : Création du VideoScript...")
+
+        job.status = JobStatusModel.SYNTHESIZING
+        job.progress = 60
+        db.commit()
+
+        total_duration = sum(
+            float(s.get("estimated_duration", 60)) for s in enriched_scenes
+        )
+        estimated_duration = job.estimated_duration_seconds or int(total_duration)
+
+        video_script = VideoScript(
+            created_by=job.user_id,
+            subject_id=getattr(job, "subject_id", None),
+            title=script_data.get("title", job.prompt_context[:100]),
+            description=script_data.get("description"),
+            level=getattr(job, "level", None) or "4ème",
+            chapter="",
+            tags=[],
+            thumbnail_url=None,
+            thumbnail_prompt=None,
+            scenes=enriched_scenes,
+            scene_count=len(enriched_scenes),
+            estimated_duration_seconds=estimated_duration,
+            language=getattr(job, "language", None) or "fr",
+            is_validated=False,
+            is_generated=True,
+            version=1,
+        )
+        db.add(video_script)
+        db.commit()
+        db.refresh(video_script)
+
+        logger.critical(
+            f"✅✅✅ [VideoWorker] VideoScript CRÉÉ : {video_script.id} "
+            f"({len(enriched_scenes)} scènes) ✅✅✅"
+        )
+
+        # ------------------------------------------------------------
+        # ÉTAPE 4 : Finalisation du job
+        # ------------------------------------------------------------
+        logger.critical(f"🏁 [VideoWorker] ÉTAPE 4 : Finalisation...")
+
+        job.status = JobStatusModel.READY
+        job.progress = 100
+        job.completed_at = datetime.utcnow()
+        job.actual_duration_seconds = int(total_duration)
+        job.script_id = video_script.id
+        job.video_url = f"/videos/{video_script.id}/stream"
+
+        quota = db.query(UserQuota).filter_by(user_id=job.user_id).first()
+        if quota:
+            quota.add_usage(int(total_duration))
+
+        db.commit()
+
+        logger.critical(
+            f"✅✅✅ [VideoWorker] JOB {job_id} TERMINÉ → script {video_script.id} ✅✅✅"
+        )
+
+        # ------------------------------------------------------------
+        # ÉTAPE 5 : Lancer le worker de miniature (THREAD SÉPARÉ)
+        # ------------------------------------------------------------
+        logger.critical(
+            f"🖼️ [VideoWorker] Lancement du worker de miniature pour "
+            f"script {video_script.id}"
+        )
+
+        thumbnail_thread = threading.Thread(
+            target=_run_thumbnail_worker_in_thread,
+            args=(video_script.id,),
+            daemon=True,
+            name=f"thumbnail-{video_script.id[:8]}",
+        )
+        thumbnail_thread.start()
+
+        logger.critical(
+            f"🚀 [VideoWorker] Thread miniature démarré : {thumbnail_thread.name}"
+        )
+
+    except Exception as e:
+        logger.critical(
+            f"❌❌❌ [VideoWorker] ERREUR JOB {job_id} : "
+            f"{type(e).__name__}: {e} ❌❌❌"
+        )
+        logger.critical(f"📋 [VideoWorker] Traceback :\n{traceback.format_exc()}")
+        try:
+            job = db.query(VideoJob).filter_by(id=job_id).first()
+            if job:
+                job.status = JobStatusModel.FAILED
+                job.error_message = str(e)[:500]
+                job.error_code = "WORKER_ERROR"
+                db.commit()
+        except Exception:
+            pass
+    finally:
+        db.close()
+        logger.critical(f"🔚 [VideoWorker] Fin pour job {job_id}")
+
+
+def _run_worker_in_thread(job_id: str):
+    """Lance le worker vidéo dans un event loop dédié."""
+    logger.critical(f"🚀 [VideoThread] Démarrage du thread pour job {job_id}")
+    try:
+        asyncio.run(_process_video_job(job_id))
+        logger.critical(f"✅ [VideoThread] Thread terminé pour job {job_id}")
+    except Exception as e:
+        logger.critical(
+            f"❌ [VideoThread] Erreur : {type(e).__name__}: {e}"
+        )
+        logger.critical(f"📋 [VideoThread] Traceback :\n{traceback.format_exc()}")
+
+
+# ============================================================
+# WORKER 2 : GÉNÉRATION DE MINIATURE (10-20s)
+# ============================================================
+
+async def _generate_thumbnail_for_script(script_id: str):
+    """
+    Génère la miniature d'un VideoScript en arrière-plan.
+
+    ⚠️ Cette fonction est INDÉPENDANTE du pipeline vidéo.
+    Elle est appelée APRÈS que le job soit marqué READY.
+    """
+    from ....core.database import SessionLocal
+    from ....core.paths import THUMBNAILS_DIR
+
+    logger.critical(
+        f"🖼️🖼️🖼️ [ThumbnailWorker] DÉMARRAGE POUR SCRIPT {script_id} 🖼️🖼️🖼️"
+    )
+
+    db = SessionLocal()
+    try:
+        # 1. Récupérer le VideoScript
+        script = db.query(VideoScript).filter(
+            VideoScript.id == script_id
+        ).first()
+
+        if not script:
+            logger.error(f"❌ [ThumbnailWorker] Script {script_id} introuvable")
+            return
+
+        logger.critical(
+            f"✅ [ThumbnailWorker] Script trouvé : {script.title}"
+        )
+
+        # 2. Récupérer la matière
+        subject_name = "Général"
+        if script.subject_id:
+            subject_obj = db.query(Subject).filter(
+                Subject.id == script.subject_id
+            ).first()
+            if subject_obj:
+                subject_name = subject_obj.name
+
+        logger.critical(
+            f"📚 [ThumbnailWorker] Matière : {subject_name}"
+        )
+
+        # 3. Préparer le chemin (ABSOLU)
+        thumbnail_filename = f"{script_id}.png"
+        thumbnail_path = THUMBNAILS_DIR / thumbnail_filename
+
+        logger.critical(f"📁 [ThumbnailWorker] Chemin : {thumbnail_path}")
+
+        # 4. Appeler ia-service
+        logger.critical(f"🖼️ [ThumbnailWorker] Appel ia-service...")
+
+        ia = IAServiceClient()
+        thumbnail_bytes = await ia.generate_thumbnail(
+            title=script.title,
+            subject=subject_name,
+            concept=script.title,
+        )
+
+        if not thumbnail_bytes:
+            logger.warning(
+                f"⚠️ [ThumbnailWorker] ia-service n'a pas retourné d'image"
+            )
+            return
+
+        # 5. Sauvegarder le fichier
+        thumbnail_path.write_bytes(thumbnail_bytes)
+
+        logger.critical(
+            f"💾 [ThumbnailWorker] Fichier écrit : {thumbnail_path} "
+            f"({len(thumbnail_bytes)} octets)"
+        )
+
+        # 6. Mettre à jour le VideoScript
+        script.thumbnail_url = f"/uploads/thumbnails/{thumbnail_filename}"
+        db.commit()
+
+        logger.critical(
+            f"✅✅✅ [ThumbnailWorker] Miniature créée : {thumbnail_path} ✅✅✅"
+        )
+
+    except Exception as e:
+        logger.exception(
+            f"❌ [ThumbnailWorker] Erreur pour script {script_id}: "
+            f"{type(e).__name__}: {e}"
+        )
+    finally:
+        db.close()
+        logger.critical(f"🔚 [ThumbnailWorker] Fin pour script {script_id}")
+
+
+def _run_thumbnail_worker_in_thread(script_id: str):
+    """Lance le worker de miniature dans un thread séparé."""
+    logger.critical(
+        f"🚀 [ThumbnailThread] Démarrage pour script {script_id}"
+    )
+    try:
+        asyncio.run(_generate_thumbnail_for_script(script_id))
+        logger.critical(f"✅ [ThumbnailThread] Thread terminé")
+    except Exception as e:
+        logger.critical(
+            f"❌ [ThumbnailThread] Erreur : {type(e).__name__}: {e}"
+        )
+        logger.critical(f"📋 [ThumbnailThread] Traceback :\n{traceback.format_exc()}")
 
 
 # ============================================================
@@ -69,8 +398,6 @@ async def get_in_progress_videos(
     db: Session = Depends(get_db),
 ):
     """Récupère les vidéos en cours de visionnage."""
-    logger.info(f"📹 Vidéos en cours pour utilisateur {current_user.id}")
-
     progressions = db.query(UserProgress).filter(
         UserProgress.user_id == current_user.id,
         UserProgress.watched_seconds > 0,
@@ -111,8 +438,6 @@ async def get_recommended_videos(
     """Récupère les vidéos recommandées."""
     level = current_user.level or "3ème"
 
-    logger.info(f"📹 Vidéos recommandées pour niveau {level}")
-
     videos = db.query(VideoScript).filter(
         VideoScript.level == level,
     ).order_by(
@@ -140,8 +465,6 @@ async def get_popular_videos(
     db: Session = Depends(get_db),
 ):
     """Récupère les vidéos les plus populaires."""
-    logger.info(f"📹 Vidéos populaires")
-
     videos = db.query(VideoScript).order_by(
         VideoScript.views_count.desc(),
         VideoScript.rating_average.desc(),
@@ -166,8 +489,6 @@ async def get_video_quota(
     db: Session = Depends(get_db),
 ):
     """Récupère le quota vidéo de l'utilisateur."""
-    logger.info(f"📊 Quota vidéo pour utilisateur {current_user.id}")
-
     quota = db.query(UserQuota).filter_by(user_id=current_user.id).first()
 
     if not quota:
@@ -215,10 +536,11 @@ async def generate_video(
 
     - Vérifie le quota
     - Crée un job
-    - Lance le traitement en arrière-plan
+    - Lance le worker vidéo en arrière-plan (thread séparé)
     """
-    logger.info(f"🎬 Demande de génération pour {current_user.email}")
-    logger.info(f"   Prompt: {request.prompt[:80]}...")
+    logger.critical(
+        f"🚨🚨🚨 [API] POST /generate POUR user={current_user.email} 🚨🚨🚨"
+    )
 
     # 1. Vérifier le quota
     quota = db.query(UserQuota).filter_by(user_id=current_user.id).first()
@@ -242,7 +564,7 @@ async def generate_video(
             status_code=403,
             detail={
                 "code": "QUOTA_EXCEEDED",
-                "message": "Ton quota journalier de 30 min est atteint. Reviens demain !",
+                "message": "Ton quota journalier de 30 min est atteint.",
                 "remaining_seconds": 0,
             }
         )
@@ -254,6 +576,8 @@ async def generate_video(
         user_id=current_user.id,
         prompt_context=request.prompt,
         concept=getattr(request, 'concept', None),
+        subject_id=getattr(request, 'subject_id', None),
+        level=getattr(request, 'level', None),
         status=JobStatusModel.PENDING,
         progress=0,
         estimated_duration_seconds=duration,
@@ -263,13 +587,18 @@ async def generate_video(
     db.commit()
     db.refresh(job)
 
-    logger.info(f"✅ Job créé : {job.id}")
+    logger.critical(f"✅ [API] Job créé : {job.id}")
 
-    # 3. Lancer le traitement en arrière-plan
-    background_tasks.add_task(
-        _process_video_job,
-        job_id=job.id,
+    # 3. Lancer le worker dans un THREAD séparé
+    worker_thread = threading.Thread(
+        target=_run_worker_in_thread,
+        args=(job.id,),
+        daemon=True,
+        name=f"video-worker-{job.id[:8]}",
     )
+    worker_thread.start()
+
+    logger.critical(f"🚀 [API] THREAD VIDÉO DÉMARRÉ : {worker_thread.name}")
 
     # 4. Retourner la réponse
     return VideoGenerationResponse(
@@ -278,17 +607,55 @@ async def generate_video(
         quota_remaining_seconds=quota.remaining_seconds,
         quota_remaining_minutes=round(quota.remaining_seconds / 60, 1),
         estimated_time_seconds=360,
-        message=f"🎬 Génération lancée ! Il te reste {round(quota.remaining_seconds / 60, 1)} min de vidéo.",
+        message=f"🎬 Génération lancée !",
     )
+
+
+# ============================================================
+# RÉGÉNÉRER LA MINIATURE
+# ============================================================
+
+@router.post("/{script_id}/regenerate-thumbnail")
+async def regenerate_thumbnail(
+    script_id: str,
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Relance la génération de la miniature pour un script.
+    Utile si la miniature a échoué ou si on veut la changer.
+    """
+    script = db.query(VideoScript).filter(VideoScript.id == script_id).first()
+    if not script:
+        raise HTTPException(404, detail="Script non trouvé")
+
+    logger.critical(f"🖼️ [API] Régénération miniature pour {script_id}")
+
+    # Lancer dans un thread séparé
+    thumbnail_thread = threading.Thread(
+        target=_run_thumbnail_worker_in_thread,
+        args=(script_id,),
+        daemon=True,
+        name=f"thumbnail-{script_id[:8]}",
+    )
+    thumbnail_thread.start()
+
+    return {"message": "Génération de miniature lancée"}
+
+
+# ============================================================
+# PURGE DU CACHE
+# ============================================================
 
 @router.delete("/cache/purge")
 async def purge_video_cache(
     current_user: User = Depends(get_current_active_user),
 ):
     """Purge tout le cache vidéo (debug)."""
-    from ....services.video.stream_renderer import StreamRenderer
     removed = StreamRenderer.cleanup_cache(force=True)
     return {"purged": removed}
+
+
 # ============================================================
 # STATUT D'UN JOB
 # ============================================================
@@ -371,10 +738,7 @@ async def get_videos_by_subject(
     """Récupère les vidéos d'une matière."""
     effective_level = level or current_user.level or "3ème"
 
-    logger.info(f"📹 Vidéos pour matière {subject_id}, niveau {effective_level}")
-
     repo = VideoRepository(db)
-
     videos, total = repo.get_videos_by_subject(
         subject_id=subject_id,
         level=effective_level,
@@ -413,7 +777,6 @@ async def get_chapters_by_subject(
 ):
     """Récupère les chapitres d'une matière."""
     effective_level = level or current_user.level or "3ème"
-
     repo = VideoRepository(db)
     chapters = repo.get_chapters_by_subject(subject_id, effective_level)
 
@@ -440,7 +803,7 @@ async def get_chapters_by_subject(
 
 
 # ============================================================
-# STREAM DE LA VIDÉO (génération à la volée, ZÉRO stockage MP4)
+# STREAM DE LA VIDÉO
 # ============================================================
 
 @router.get("/{script_id}/stream")
@@ -450,47 +813,22 @@ async def stream_video(
     current_user: User = Depends(get_current_user_from_query_or_header),
     db: Session = Depends(get_db),
 ):
-    """
-    Génère (si nécessaire) puis sert la vidéo.
-
-    ⚠️ PRINCIPE DU PROJET :
-      - Aucun MP4 n'est stocké de façon permanente.
-      - Seul le SCRIPT est en BDD.
-      - Le MP4 est mis en cache temporaire (/tmp) avec TTL 1h pour permettre
-        la lecture fluide (barre de progression, seek, Range requests).
-
-    Pourquoi un cache temporaire ? Parce qu'un MP4 streamé "à la volée" sans
-    index global (fragmenté) empêche le navigateur de connaître la durée
-    totale → barre de progression cassée. Le cache TTL résout ce problème tout
-    en respectant l'esprit du projet (pas de stockage permanent).
-    """
+    """Génère (si nécessaire) puis sert la vidéo."""
     from ....services.video.stream_renderer import StreamRenderer, CACHE_DIR
 
-    logger.info(f"🎬 [Stream] script={script_id}, user={current_user.id}")
-
-    # 1. Récupérer le script
     video = db.query(VideoScript).filter(VideoScript.id == script_id).first()
     if not video:
         raise HTTPException(404, detail="Vidéo non trouvée")
 
     scenes = video.scenes or []
     if not scenes:
-        raise HTTPException(
-            status_code=422,
-            detail="Cette vidéo n'a pas encore de scènes générées.",
-        )
+        raise HTTPException(422, detail="Pas de scènes")
 
-    # 2. Nettoyer le cache expiré (au passage)
     StreamRenderer.cleanup_cache()
-
-    # 3. Vérifier si le MP4 est en cache
     cache_filename = StreamRenderer.cache_key(script_id, scenes)
     cache_path = CACHE_DIR / cache_filename
 
-    if cache_path.exists() and cache_path.stat().st_size > 0:
-        logger.info(f"✅ [Stream] Cache hit : {cache_filename} ({cache_path.stat().st_size / 1024 / 1024:.1f} Mo)")
-    else:
-        logger.info(f"🎬 [Stream] Génération du MP4 : {cache_filename}")
+    if not (cache_path.exists() and cache_path.stat().st_size > 0):
         renderer = StreamRenderer()
         success = await renderer.render_video_to_file(
             script_id=script_id,
@@ -498,10 +836,8 @@ async def stream_video(
             output_path=str(cache_path),
         )
         if not success or not cache_path.exists():
-            raise HTTPException(500, detail="Échec de génération de la vidéo")
-        logger.info(f"✅ [Stream] MP4 généré : {cache_path.stat().st_size / 1024 / 1024:.1f} Mo")
+            raise HTTPException(500, detail="Échec de génération")
 
-    # 4. Servir avec FileResponse (Range géré nativement par Starlette)
     return FileResponse(
         path=str(cache_path),
         media_type="video/mp4",
@@ -509,13 +845,13 @@ async def stream_video(
         headers={
             "Content-Disposition": f'inline; filename="{script_id}.mp4"',
             "Accept-Ranges": "bytes",
-            "Cache-Control": f"private, max-age={StreamRenderer.CACHE_TTL_SECONDS if hasattr(StreamRenderer, 'CACHE_TTL_SECONDS') else 3600}",
+            "Cache-Control": "private, max-age=3600",
         },
     )
 
 
 # ============================================================
-# ⚠️ ROUTE DYNAMIQUE - EN DERNIER
+# DÉTAIL D'UNE VIDÉO
 # ============================================================
 
 @router.get("/{script_id}", response_model=VideoScriptDetailResponse)
@@ -532,7 +868,6 @@ async def get_video_detail(
         raise HTTPException(status_code=404, detail="Vidéo non trouvée")
 
     repo.increment_views(script_id)
-
     progress = repo.get_user_progress(current_user.id, script_id)
     video_dict = video.to_dict()
     video_dict["scenes"] = video.scenes or []
@@ -555,7 +890,6 @@ async def update_progress(
 ):
     """Met à jour la progression."""
     repo = VideoRepository(db)
-
     progress = repo.update_progress(
         user_id=current_user.id,
         script_id=script_id,
@@ -563,7 +897,6 @@ async def update_progress(
         watched_seconds=request.watched_seconds,
         completed=request.completed,
     )
-
     return UserProgressResponse(**progress.to_dict())
 
 
@@ -580,7 +913,6 @@ async def report_video(
 ):
     """Signale une vidéo."""
     repo = VideoRepository(db)
-
     report = repo.create_report(
         user_id=current_user.id,
         script_id=script_id,
@@ -588,127 +920,68 @@ async def report_video(
         reason=request.reason,
         comment=request.comment,
     )
-
     return VideoReportResponse(**report.to_dict())
 
 
 # ============================================================
-# WORKER DE GÉNÉRATION (arrière-plan)
+# SUGGESTIONS
 # ============================================================
 
-async def _process_video_job(job_id: str):
-    """
-    Traite un job de génération en arrière-plan.
+@router.get("/{script_id}/suggestions")
+async def get_video_suggestions(
+    script_id: str,
+    limit: int = Query(6, ge=1, le=20),
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    """Retourne des suggestions."""
+    video = db.query(VideoScript).filter(VideoScript.id == script_id).first()
+    if not video:
+        raise HTTPException(404, detail="Vidéo non trouvée")
 
-    Pipeline RÉEL :
-      1. Appel ia-service → /api/script/generate
-      2. ia-service exécute : Planner → Narrator → Coder → Validator
-      3. ia-service retourne le script complet (narration + code Manim par scène)
-      4. On stocke UNIQUEMENT ce script dans VideoScript.scenes (JSON)
-      5. AUCUNE vidéo n'est générée ici — elle le sera à la volée via /stream
+    candidates = db.query(VideoScript).filter(
+        VideoScript.id != script_id,
+        VideoScript.level == video.level,
+    ).all()
 
-    Le rendu Manim + TTS se fait UNIQUEMENT au moment du /stream.
-    """
-    from ....core.database import SessionLocal
+    viewed_ids = {
+        p.script_id for p in db.query(UserProgress).filter(
+            UserProgress.user_id == current_user.id,
+            UserProgress.completed == True,
+        ).all()
+    }
 
-    logger.info(f"🎬 [Worker] Démarrage du job {job_id}")
+    scored = []
+    for v in candidates:
+        if v.id in viewed_ids:
+            continue
+        score = 0.0
+        if v.subject_id == video.subject_id:
+            score += 40
+        if v.level == video.level:
+            score += 25
+        v_chapter = getattr(v, "chapter", None)
+        video_chapter = getattr(video, "chapter", None)
+        if v_chapter and video_chapter and v_chapter == video_chapter:
+            score += 20
+        score += min(10.0, (v.views_count or 0) / 100.0)
+        score += min(5.0, v.rating_average or 0.0)
+        scored.append((score, v))
 
-    db = SessionLocal()
-    try:
-        job = db.query(VideoJob).filter_by(id=job_id).first()
-        if not job:
-            logger.error(f"❌ [Worker] Job {job_id} introuvable")
-            return
+    scored.sort(key=lambda x: -x[0])
+    top = [v for _, v in scored[:limit]]
 
-        if job.status == JobStatusModel.CANCELLED:
-            logger.info(f"🚫 [Worker] Job {job_id} déjà annulé")
-            return
-
-        # ------------------------------------------------------------
-        # ÉTAPE 1 : Génération du script via ia-service
-        # ------------------------------------------------------------
-        job.status = JobStatusModel.GENERATING_CODE
-        job.progress = 10
-        job.started_at = datetime.utcnow()
-        db.commit()
-
-        logger.info(f"🔄 [Worker] {job_id} → Appel ia-service /api/script/generate")
-
-        ia = IAServiceClient()
-        script_data = await ia.generate_script(
-            prompt=job.prompt_context,
-            duration_seconds=job.estimated_duration_seconds or 180,
-            n_scenes=8,
-        )
-
-        if not script_data or not script_data.get("scenes"):
-            logger.error(f"❌ [Worker] ia-service n'a pas retourné de script valide")
-            job.status = JobStatusModel.FAILED
-            job.error_message = "ia-service n'a pas pu générer le script"
-            job.error_code = "IA_SERVICE_FAILED"
-            db.commit()
-            return
-
-        scenes = script_data["scenes"]
-        logger.info(f"✅ [Worker] Script généré : {len(scenes)} scènes")
-
-        # ------------------------------------------------------------
-        # ÉTAPE 2 : Création du VideoScript (SEUL le script est stocké)
-        # ------------------------------------------------------------
-        job.status = JobStatusModel.SYNTHESIZING
-        job.progress = 60
-        db.commit()
-
-        total_duration = sum(
-            float(s.get("duration", 10.0)) for s in scenes
-        )
-
-        video_script = VideoScript(
-            user_id=job.user_id,
-            subject_id=getattr(job, "subject_id", None),
-            title=script_data.get("title", job.prompt_context[:100]),
-            level=getattr(job, "level", None) or "3ème",
-            scenes=scenes,  # ⚠️ STOCKAGE UNIQUEMENT DU SCRIPT
-            total_duration_seconds=int(total_duration),
-        )
-        db.add(video_script)
-        db.commit()
-        db.refresh(video_script)
-
-        logger.info(
-            f"✅ [Worker] VideoScript créé : {video_script.id} "
-            f"({len(scenes)} scènes, {total_duration:.0f}s)"
-        )
-
-        # ------------------------------------------------------------
-        # ÉTAPE 3 : Finalisation du job
-        # ------------------------------------------------------------
-        job.status = JobStatusModel.READY
-        job.progress = 100
-        job.completed_at = datetime.utcnow()
-        job.actual_duration_seconds = int(total_duration)
-        job.script_id = video_script.id
-        # ⚠️ On NE stocke PAS d'URL de fichier MP4 — la vidéo est générée à la volée
-        job.video_url = f"/videos/{video_script.id}/stream"
-
-        # Mise à jour du quota
-        quota = db.query(UserQuota).filter_by(user_id=job.user_id).first()
-        if quota:
-            quota.add_usage(int(total_duration))
-
-        db.commit()
-        logger.info(f"✅ [Worker] Job {job_id} terminé → script {video_script.id}")
-
-    except Exception as e:
-        logger.exception(f"❌ [Worker] Erreur job {job_id}: {e}")
-        try:
-            job = db.query(VideoJob).filter_by(id=job_id).first()
-            if job:
-                job.status = JobStatusModel.FAILED
-                job.error_message = str(e)[:500]
-                job.error_code = "WORKER_ERROR"
-                db.commit()
-        except Exception:
-            pass
-    finally:
-        db.close()
+    return {
+        "suggestions": [
+            {
+                "script_id": v.id,
+                "title": v.title,
+                "subject_name": v.subject.name if v.subject else None,
+                "level": v.level,
+                "duration_seconds": v.estimated_duration_seconds or 0,
+                "views_count": v.views_count or 0,
+                "rating_average": v.rating_average or 0.0,
+            }
+            for v in top
+        ]
+    }

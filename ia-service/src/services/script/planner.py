@@ -9,6 +9,7 @@ import logging
 from typing import Dict, Any
 
 from src.services.llm.qwen import QwenLLM
+from src.services.llm.ollama_client import OllamaClient
 from src.prompts.planner_prompts import build_planner_prompt
 
 logger = logging.getLogger(__name__)
@@ -18,7 +19,7 @@ class PlannerService:
     """Décompose un sujet en scènes pédagogiques COMPLÈTES"""
 
     def __init__(self):
-        self.llm = QwenLLM()
+        self.llm = OllamaClient()
 
     async def plan(
         self,
@@ -42,7 +43,7 @@ class PlannerService:
         response = await self.llm.generate(
             prompt=f"{system}\n\n{user}",
             temperature=0.7,
-            max_tokens=4096,  # Plus de tokens pour plus de scènes
+            max_new_tokens=1096,  # Plus de tokens pour plus de scènes
         )
 
         plan = self._parse_json(response)

@@ -56,7 +56,8 @@ async def generate_video(
         concept=request.concept,
         level=request.level,
         duration_seconds=request.duration_seconds,
-        language=request.language
+        language=request.language,
+        subject_id=request.subject_id,   
     )
     
     # Lancer le worker en arriere-plan

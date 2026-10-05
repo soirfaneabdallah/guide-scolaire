@@ -6,25 +6,39 @@
 import logging
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+
 from .api.routes import router
 from src.api.routes import tts as tts_routes
 from src.api.routes import manim_render as manim_routes
+from src.api.routes import script as script_routes
+from src.api.routes import thumbnail as thumbnail_routes
 
-# Configuration des logs
+# ============================================================
+# LOGS
+# ============================================================
+
 logging.basicConfig(
     level=logging.INFO,
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
 )
 logger = logging.getLogger(__name__)
 
-# Création de l'application
+
+# ============================================================
+# APPLICATION FASTAPI
+# ============================================================
+
 app = FastAPI(
-    title="E-learningAI - Service IA",
+    title="E-learningAI",
     description="Service d'IA pour l'assistant pédagogique",
     version="1.0.0",
 )
 
+
+# ============================================================
 # CORS
+# ============================================================
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -33,10 +47,23 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# ✅ INCLURE LE ROUTER AVEC LE PREFIXE /api
+
+# ============================================================
+# ROUTES
+# ============================================================
+# ⚠️ Le prefix /api/script est déjà porté par script_routes.router
+# Ne PAS le remettre ici (sinon double prefix).
+
 app.include_router(router, prefix="/api")
 app.include_router(tts_routes.router)
 app.include_router(manim_routes.router)
+app.include_router(script_routes.router)  # ← prefix /api/script dans le router
+app.include_router(thumbnail_routes.router)
+
+# ============================================================
+# ENDPOINTS DE BASE
+# ============================================================
+
 @app.get("/")
 async def root():
     return {
@@ -45,8 +72,13 @@ async def root():
         "endpoints": {
             "ask": "/api/ask",
             "video_prompt": "/api/video_prompt",
+            "script_generate": "/api/script/generate",
+            "script_answer": "/api/script/answer",
+            "tts": "/api/tts/synthesize",
+            "manim": "/api/manim/render",
             "health": "/health",
-            "docs": "/docs"
+            "docs": "/docs",
+            "thumbnail": "/api/thumbnail/generate"
         }
     }
 
@@ -56,11 +88,15 @@ async def health():
     return {"status": "ok", "service": "ia-service"}
 
 
+# ============================================================
+# MAIN
+# ============================================================
+
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(
         "src.main:app",
         host="0.0.0.0",
         port=8002,
-        reload=True
+        reload=True,
     )

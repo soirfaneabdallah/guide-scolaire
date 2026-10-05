@@ -11,7 +11,9 @@ class AppRoutes {
   static const String register = '/register';
   static const String forgotPassword = '/forgot-password';
   static const String dashboard = '/dashboard';
-
+  static const String termsOfService = '/terms';
+  static const String privacyPolicy = '/privacy';
+  static const String resetPassword = '/reset-password';
   // ============================================================
   // PROFIL & PARAMÈTRES
   // ============================================================

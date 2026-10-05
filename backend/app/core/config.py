@@ -9,7 +9,7 @@ class Settings(BaseSettings):
     IA_SERVICE_URL: str = "http://localhost:8002"
     SECRET_KEY: str = "changez_ceci_en_production"
     ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 480
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
     BASE_URL: str = "http://localhost:8000"  # URL de base de l'API
     
@@ -20,10 +20,14 @@ class Settings(BaseSettings):
     ALLOWED_ORIGINS: list = ["*"]  # À restreindre en prod
     
     # Email (pour plus tard)
-    SMTP_HOST: Optional[str] = None
-    SMTP_PORT: Optional[int] = None
-    SMTP_USER: Optional[str] = None
-    SMTP_PASSWORD: Optional[str] = None
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USER: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM: str = "noreply@elearningai.km"
+    
+    # URL du frontend pour les liens
+    FRONTEND_URL: str = "http://localhost:57270"
     
     class Config:
         env_file = ".env"

@@ -302,3 +302,41 @@ class NarrationScript(BaseModel):
     """Script de narration complet"""
     segments: List[NarrationSegment] = []
     total_duration: float = 0.0
+    
+    
+    
+# ============================================================
+# SCHÉMAS POUR LES COMMENTAIRES
+# ============================================================
+
+class CommentCreateRequest(BaseModel):
+    text: str
+    parent_id: Optional[str] = None
+
+
+class CommentResponse(BaseModel):
+    id: str
+    script_id: str
+    user_id: Optional[int]
+    author: str
+    avatar: str
+    text: str
+    is_ai: bool = False
+    parent_id: Optional[str] = None
+    likes: int = 0
+    scene_regenerated: bool = False
+    scene_index: Optional[int] = None
+    created_at: str
+
+
+class CommentCreateResponse(BaseModel):
+    comment: CommentResponse
+    ai_response: Optional[CommentResponse] = None
+    scene_regenerated: bool = False
+    scene_index: Optional[int] = None
+    message: str
+
+
+class CommentListResponse(BaseModel):
+    comments: List[CommentResponse]
+    total: int

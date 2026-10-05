@@ -21,6 +21,17 @@ from ..schemas.auth_schemas import (
     UserUpdateRequest,
 )
 
+from ....models.password_reset_token import PasswordResetToken
+from ....services.email_service import EmailService
+from pydantic import BaseModel, EmailStr, Field
+from datetime import datetime
+import re
+import logging
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+
 router = APIRouter(prefix="/auth", tags=["Authentification"])
 
 # ============================================================
@@ -34,11 +45,12 @@ def login(
 ):
     """Authentification utilisateur"""
     auth_service = AuthService(db)
-    
+    logger.info(f"Attempting login for user: {request.email}")
     try:
         result = auth_service.login(request.email, request.password)
         return result
     except ValueError as e:
+        logger.warning(f"Login failed for user: {request.email}. Error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=str(e)
@@ -252,3 +264,174 @@ def change_password(
     db.commit()
     
     return None
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str
+    new_password: str = Field(..., min_length=6)
+
+
+# ============================================================
+# ROUTE : DEMANDE DE RÉINITIALISATION
+# ============================================================
+
+@router.post("/forgot-password")
+async def forgot_password(
+    request: ForgotPasswordRequest,
+    db: Session = Depends(get_db),
+):
+    """
+    Envoie un email de réinitialisation de mot de passe.
+
+    ⚠️ Pour des raisons de sécurité, on renvoie TOUJOURS un succès
+    (même si l'email n'existe pas) pour éviter l'énumération de comptes.
+    """
+    logger.info(f"🔐 [Auth] Demande reset pour {request.email}")
+
+    # 1. Chercher l'utilisateur
+    user = db.query(User).filter(User.email == request.email.lower()).first()
+
+    if not user:
+        logger.warning(f"⚠️ [Auth] Email inconnu : {request.email}")
+        # ⚠️ On renvoie quand même un succès
+        return {
+            "message": "Si un compte existe avec cet email, un lien de "
+                       "réinitialisation a été envoyé.",
+            "sent": True,
+        }
+
+    # 2. Invalider les anciens tokens non utilisés
+    db.query(PasswordResetToken).filter(
+        PasswordResetToken.user_id == user.id,
+        PasswordResetToken.used == False,
+    ).update({"used": True, "used_at": datetime.utcnow()})
+
+    # 3. Créer un nouveau token
+    token = PasswordResetToken(
+        user_id=user.id,
+        token=PasswordResetToken.generate_token(),
+        expires_at=PasswordResetToken.default_expiry(),
+    )
+    db.add(token)
+    db.commit()
+    db.refresh(token)
+
+    # 4. Envoyer l'email
+    email_service = EmailService()
+    user_name = user.first_name or user.email.split("@")[0]
+    email_service.send_password_reset_email(
+        to_email=user.email,
+        user_name=user_name,
+        reset_token=token.token,
+    )
+
+    logger.info(f"✅ [Auth] Token créé pour {user.email}")
+
+    return {
+        "message": "Si un compte existe avec cet email, un lien de "
+                   "réinitialisation a été envoyé.",
+        "sent": True,
+    }
+
+
+# ============================================================
+# ROUTE : VÉRIFIER UN TOKEN
+# ============================================================
+
+@router.get("/verify-reset-token/{token}")
+async def verify_reset_token(token: str, db: Session = Depends(get_db)):
+    """Vérifie si un token de réinitialisation est valide."""
+    reset_token = db.query(PasswordResetToken).filter(
+        PasswordResetToken.token == token,
+    ).first()
+
+    if not reset_token:
+        raise HTTPException(404, detail="Token invalide")
+
+    if not reset_token.is_valid:
+        if reset_token.used:
+            raise HTTPException(400, detail="Ce lien a déjà été utilisé")
+        if reset_token.is_expired:
+            raise HTTPException(400, detail="Ce lien a expiré")
+
+    # Récupérer l'email masqué pour affichage
+    user = db.query(User).filter(User.id == reset_token.user_id).first()
+    masked_email = _mask_email(user.email) if user else None
+
+    return {
+        "valid": True,
+        "email": masked_email,
+    }
+
+
+# ============================================================
+# ROUTE : RÉINITIALISER LE MOT DE PASSE
+# ============================================================
+
+@router.post("/reset-password")
+async def reset_password(
+    request: ResetPasswordRequest,
+    db: Session = Depends(get_db),
+):
+    """Réinitialise le mot de passe avec un token valide."""
+    logger.info("🔐 [Auth] Reset password avec token")
+
+    # 1. Vérifier le token
+    reset_token = db.query(PasswordResetToken).filter(
+        PasswordResetToken.token == request.token,
+    ).first()
+
+    if not reset_token:
+        raise HTTPException(404, detail="Token invalide")
+
+    if not reset_token.is_valid:
+        if reset_token.used:
+            raise HTTPException(400, detail="Ce lien a déjà été utilisé")
+        raise HTTPException(400, detail="Ce lien a expiré")
+
+    # 2. Récupérer l'utilisateur
+    user = db.query(User).filter(User.id == reset_token.user_id).first()
+    if not user:
+        raise HTTPException(404, detail="Utilisateur introuvable")
+
+    # 3. Valider le nouveau mot de passe
+    if len(request.new_password) < 6:
+        raise HTTPException(400, detail="Mot de passe trop court (min 6)")
+
+    # 4. Mettre à jour le mot de passe
+    user.password_hash = hash_password(request.new_password)   # ← adapter selon ton hashage
+    db.add(user)
+
+    # 5. Marquer le token comme utilisé
+    reset_token.used = True
+    reset_token.used_at = datetime.utcnow()
+    db.add(reset_token)
+
+    db.commit()
+
+    logger.info(f"✅ [Auth] Mot de passe réinitialisé pour {user.email}")
+
+    return {
+        "message": "Ton mot de passe a été réinitialisé. "
+                   "Tu peux maintenant te connecter.",
+        "success": True,
+    }
+
+
+# ============================================================
+# HELPER : masquer un email
+# ============================================================
+
+def _mask_email(email: str) -> str:
+    """Masque un email : ab***@gmail.com"""
+    if "@" not in email:
+        return email
+    local, domain = email.split("@", 1)
+    if len(local) <= 2:
+        masked = local[0] + "*"
+    else:
+        masked = local[0] + "***" + local[-1]
+    return f"{masked}@{domain}"

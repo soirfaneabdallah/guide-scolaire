@@ -19,6 +19,10 @@ import '../../features/videos/presentation/screens/create_video_screen.dart';
 import '../../features/videos/presentation/screens/video_player_screen.dart';
 import '../../features/videos/data/repositories/video_repository.dart';
 import '../../features/videos/presentation/providers/video_provider.dart';
+import '../../features/legal/presentation/screens/terms_of_service_screen.dart';
+import '../../features/legal/presentation/screens/privacy_policy_screen.dart';
+import '../../features/auth/presentation/screens/forgot_password_screen.dart';
+import '../../features/auth/presentation/screens/reset_password_screen.dart';
 import '../network/api_client.dart';
 import 'app_routes.dart';
 
@@ -48,6 +52,27 @@ class AppRouter {
       case AppRoutes.settings:
         return _slideRoute(settings, (_) => const SettingsScreen());
 
+      case AppRoutes.termsOfService:
+        return _fadeRoute(settings, (_) => const TermsOfServiceScreen());
+
+      case AppRoutes.privacyPolicy:
+        return _fadeRoute(settings, (_) => const PrivacyPolicyScreen());
+
+      case AppRoutes.forgotPassword:
+      return _slideRoute(settings, (_) => const ForgotPasswordScreen(),);
+
+      case AppRoutes.resetPassword:
+      final args = settings.arguments as Map<String, dynamic>?;
+      final token = args?['token'] as String?;
+      
+      if (token == null || token.isEmpty) {
+        return _errorRoute('Token manquant');
+      }
+      
+      return _slideRoute(
+        settings,
+        (_) => ResetPasswordScreen(token: token),
+      );
       // ============================================================
       // VIDÉOS — ACCUEIL (Video-First)
       // ============================================================

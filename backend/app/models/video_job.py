@@ -30,6 +30,8 @@ class VideoJob(Base):
     # Identifiants
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    subject_id = Column(Integer, ForeignKey("subjects.id"), nullable=True)
+    script_id = Column(String(36), ForeignKey("video_scripts.id"), nullable=True)  # ✅ AJOUTÉ
 
     # Contenu
     prompt_context = Column(Text, nullable=False)
@@ -58,7 +60,6 @@ class VideoJob(Base):
     llm_model_used = Column(String(50), default="mistral")
     tts_engine_used = Column(String(50), default="edge")
 
-    # ✅ CORRECTION : 'extra_data' au lieu de 'metadata'
     extra_data = Column("metadata", JSON, default={})
 
     # Fallback et retries
@@ -81,6 +82,8 @@ class VideoJob(Base):
         return {
             "id": self.id,
             "user_id": self.user_id,
+            "subject_id": self.subject_id,
+            "script_id": self.script_id,          # ✅ AJOUTÉ
             "prompt_context": self.prompt_context,
             "concept": self.concept,
             "level": self.level,

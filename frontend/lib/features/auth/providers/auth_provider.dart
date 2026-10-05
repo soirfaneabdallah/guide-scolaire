@@ -1,5 +1,3 @@
-
-
 // frontend/lib/features/auth/providers/auth_provider.dart
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -54,13 +52,11 @@ class AuthProvider extends ChangeNotifier {
 
   Future<void> _initStorage() async {
     try {
-      // Récupérer le token stocké
       final storedToken = await _storage.read(key: _tokenKey);
       if (storedToken != null && storedToken.isNotEmpty) {
         _token = storedToken;
         _isAuthenticated = true;
-        
-        // Charger le profil utilisateur
+
         if (_apiClient != null) {
           await _fetchUserProfile();
         }
@@ -75,7 +71,6 @@ class AuthProvider extends ChangeNotifier {
 
   void setApiClient(ApiClient apiClient) {
     _apiClient = apiClient;
-    // Si déjà authentifié, charger le profil
     if (_isAuthenticated && _token != null) {
       _fetchUserProfile();
     }
@@ -121,10 +116,9 @@ class AuthProvider extends ChangeNotifier {
       if (response.statusCode == 200) {
         final data = response.data;
         final token = data['access_token'];
-        
+
         await _saveToken(token);
-        
-        // ✅ Récupérer l'utilisateur
+
         if (data['user'] != null) {
           _user = User.fromJson(data['user']);
         } else {
@@ -193,7 +187,6 @@ class AuthProvider extends ChangeNotifier {
       if (response.statusCode == 201) {
         _isLoading = false;
         notifyListeners();
-        // ✅ Connexion automatique après inscription
         return await login(email, password);
       } else {
         _error = 'Erreur lors de l\'inscription';
@@ -232,13 +225,12 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
-  // ✅ Méthode publique pour recharger le profil
   Future<void> loadUserProfile() async {
     await _fetchUserProfile();
   }
 
   // ============================================================
-  //  ✅ UPDATE PROFILE
+  //  UPDATE PROFILE
   // ============================================================
 
   Future<bool> updateProfile({
@@ -307,7 +299,7 @@ class AuthProvider extends ChangeNotifier {
   }
 
   // ============================================================
-  //  ✅ UPLOAD AVATAR
+  //  UPLOAD AVATAR
   // ============================================================
 
   Future<String?> uploadAvatar(File imageFile) async {
@@ -318,10 +310,8 @@ class AuthProvider extends ChangeNotifier {
     }
 
     try {
-      // Lire les bytes du fichier
       final bytes = await imageFile.readAsBytes();
-      
-      // Créer le FormData
+
       final formData = FormData.fromMap({
         'file': MultipartFile.fromBytes(
           bytes,
@@ -338,13 +328,12 @@ class AuthProvider extends ChangeNotifier {
       if (response.statusCode == 200) {
         final data = response.data;
         final avatarUrl = data['avatar_url'];
-        
-        // ✅ Mettre à jour l'utilisateur
+
         if (_user != null) {
           _user = _user!.copyWith(avatarUrl: avatarUrl);
           notifyListeners();
         }
-        
+
         return avatarUrl;
       } else {
         _error = 'Erreur lors de l\'upload';
@@ -363,7 +352,7 @@ class AuthProvider extends ChangeNotifier {
   }
 
   // ============================================================
-  //  ✅ DELETE ACCOUNT
+  //  DELETE ACCOUNT
   // ============================================================
 
   Future<bool> deleteAccount() async {
@@ -405,6 +394,140 @@ class AuthProvider extends ChangeNotifier {
   }
 
   // ============================================================
+  //  🔑 MOT DE PASSE OUBLIÉ
+  // ============================================================
+
+  /// Envoie un email avec un code de réinitialisation.
+  /// Retourne `true` si l'envoi a réussi (toujours vrai pour
+  /// ne pas révéler si l'email existe).
+  Future<bool> forgotPassword(String email) async {
+    if (_apiClient == null) {
+      _error = 'ApiClient non initialisé';
+      notifyListeners();
+      return false;
+    }
+
+    _isLoading = true;
+    _error = null;
+    notifyListeners();
+
+    try {
+      final response = await _apiClient!.post(
+        '/auth/forgot-password',
+        data: {'email': email},
+      );
+
+      _isLoading = false;
+      notifyListeners();
+
+      if (response.statusCode == 200) {
+        return true;
+      } else {
+        _error = 'Erreur lors de l\'envoi';
+        return false;
+      }
+    } on DioException catch (e) {
+      _error = e.response?.data['detail'] ?? 'Erreur réseau';
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    } catch (e) {
+      _error = e.toString();
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  /// Vérifie qu'un token de réinitialisation est valide.
+  /// Retourne `{valid: bool, email: String?}` ou `null` en cas d'erreur.
+  Future<Map<String, dynamic>?> verifyResetToken(String token) async {
+    if (_apiClient == null) {
+      _error = 'ApiClient non initialisé';
+      notifyListeners();
+      return null;
+    }
+
+    _isLoading = true;
+    _error = null;
+    notifyListeners();
+
+    try {
+      final response = await _apiClient!.get(
+        '/auth/verify-reset-token/$token',
+      );
+
+      _isLoading = false;
+      notifyListeners();
+
+      if (response.statusCode == 200) {
+        return {
+          'valid': response.data['valid'] ?? false,
+          'email': response.data['email'],
+        };
+      } else {
+        return {'valid': false, 'email': null};
+      }
+    } on DioException catch (e) {
+      _error = e.response?.data['detail'] ?? 'Lien invalide ou expiré';
+      _isLoading = false;
+      notifyListeners();
+      return {'valid': false, 'email': null};
+    } catch (e) {
+      _error = e.toString();
+      _isLoading = false;
+      notifyListeners();
+      return {'valid': false, 'email': null};
+    }
+  }
+
+  /// Réinitialise le mot de passe avec un token valide.
+  Future<bool> resetPassword({
+    required String token,
+    required String newPassword,
+  }) async {
+    if (_apiClient == null) {
+      _error = 'ApiClient non initialisé';
+      notifyListeners();
+      return false;
+    }
+
+    _isLoading = true;
+    _error = null;
+    notifyListeners();
+
+    try {
+      final response = await _apiClient!.post(
+        '/auth/reset-password',
+        data: {
+          'token': token,
+          'new_password': newPassword,
+        },
+      );
+
+      _isLoading = false;
+      notifyListeners();
+
+      if (response.statusCode == 200) {
+        return true;
+      } else {
+        _error = 'Erreur lors de la réinitialisation';
+        return false;
+      }
+    } on DioException catch (e) {
+      _error = e.response?.data['detail'] ?? 'Erreur réseau';
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    } catch (e) {
+      _error = e.toString();
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  // ============================================================
   //  LOGOUT
   // ============================================================
 
@@ -425,7 +548,6 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  // ✅ Recharger les données utilisateur depuis le serveur
   Future<void> refreshUser() async {
     if (_token != null) {
       await _fetchUserProfile();
@@ -434,7 +556,7 @@ class AuthProvider extends ChangeNotifier {
 }
 
 // ============================================================
-//  MODÈLE USER
+//  MODÈLE USER (inchangé)
 // ============================================================
 
 class User {

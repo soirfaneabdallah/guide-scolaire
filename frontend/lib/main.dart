@@ -2,27 +2,29 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_web_plugins/url_strategy.dart';
 import 'package:provider/provider.dart';
-import 'package:firebase_core/firebase_core.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+
+import 'core/l10n/app_localizations.dart';
+import 'core/network/api_client.dart';
+import 'core/routing/app_router.dart';
+import 'core/themes/app_theme.dart';
 import 'features/auth/providers/auth_provider.dart';
 import 'features/chat/presentation/providers/chat_provider.dart';
 import 'features/chat/repositories/chat_repository.dart';
 import 'features/dashboard/providers/dashboard_provider.dart';
-import 'features/settings/providers/settings_provider.dart';
 import 'features/library/providers/library_provider.dart';
+import 'features/settings/providers/settings_provider.dart';
 import 'features/home/presentation/screens/home_screen.dart';
-import 'core/network/api_client.dart';
-import 'core/routing/app_router.dart';
-import 'core/l10n/app_localizations.dart';
-import 'package:flutter_web_plugins/url_strategy.dart';   // ← AJOUTER
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  setUrlStrategy(PathUrlStrategy());  
 
-  // await Firebase.initializeApp();
-  
+  // ✅ Path URL strategy (pas de # dans l'URL)
+  setUrlStrategy(PathUrlStrategy());
+
+  // await Firebase.initializeApp(); // à réactiver plus tard
+
   runApp(const MyApp());
 }
 
@@ -45,7 +47,7 @@ class _MyAppState extends State<MyApp> {
     authProvider = AuthProvider();
     apiClient = ApiClient(authProvider: authProvider);
     authProvider.setApiClient(apiClient);
-    //authProvider.init();
+    // authProvider.init();
 
     settingsProvider = SettingsProvider();
   }
@@ -91,39 +93,35 @@ class _MyAppState extends State<MyApp> {
                 subjectId: newSubjectId,
               );
             }
-            return previous ?? ChatProvider(
-              chatRepository: ChatRepository(apiClient: api),
-              authProvider: auth,
-              subjectId: newSubjectId,
-            );
+            return previous ??
+                ChatProvider(
+                  chatRepository: ChatRepository(apiClient: api),
+                  authProvider: auth,
+                  subjectId: newSubjectId,
+                );
           },
         ),
       ],
       child: Consumer2<AuthProvider, SettingsProvider>(
         builder: (context, auth, settings, _) {
+          // ---------- Écran de chargement ----------
           if (!auth.isInitialized) {
-            return const MaterialApp(
-              home: Scaffold(
-                body: Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      CircularProgressIndicator(),
-                      SizedBox(height: 16),
-                      Text('Chargement...'),
-                    ],
-                  ),
-                ),
-              ),
+            return MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: AppTheme.light,
+              darkTheme: AppTheme.dark,
+              themeMode: settings.darkMode
+                  ? ThemeMode.dark
+                  : ThemeMode.light,
+              home: const _SplashScreen(),
             );
           }
 
-          final isDark = settings.darkMode;
-
+          // ---------- App principale ----------
           return MaterialApp(
             title: 'E-learningAI',
             debugShowCheckedModeBanner: false,
-            
+
             // ✅ Support des langues
             locale: Locale(settings.language),
             supportedLocales: const [
@@ -138,13 +136,14 @@ class _MyAppState extends State<MyApp> {
               GlobalWidgetsLocalizations.delegate,
               GlobalCupertinoLocalizations.delegate,
             ],
-            
-            // ✅ Thème
-            themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
-            theme: _buildLightTheme(),
-            darkTheme: _buildDarkTheme(),
-            
-            // ✅ Route par défaut
+
+            // ✅ Thème unifié (design system)
+            themeMode:
+                settings.darkMode ? ThemeMode.dark : ThemeMode.light,
+            theme: AppTheme.light,
+            darkTheme: AppTheme.dark,
+
+            // ✅ Route par défaut + routes nommées
             home:  HomeScreen(),
             onGenerateRoute: AppRouter.generateRoute,
           );
@@ -152,223 +151,43 @@ class _MyAppState extends State<MyApp> {
       ),
     );
   }
+}
 
-  // ============================================================
-  //  THÈME CLAIR
-  // ============================================================
+// ============================================================
+// ÉCRAN DE CHARGEMENT (splash)
+// ============================================================
 
-  ThemeData _buildLightTheme() {
-    return ThemeData(
-      brightness: Brightness.light,
-      primaryColor: const Color(0xFF4F46E5),
-      primarySwatch: Colors.indigo,
-      useMaterial3: true,
-      scaffoldBackgroundColor: const Color(0xFFF8FAFC),
-      colorScheme: const ColorScheme.light(
-        primary: Color(0xFF4F46E5),
-        secondary: Color(0xFF7C3AED),
-        surface: Colors.white,
-        background: Color(0xFFF8FAFC),
-        error: Color(0xFFEF4444),
-       // success: Color(0xFF22C55E),
-        //warning: Color(0xFFF59E0B),
-      ),
-      appBarTheme: const AppBarTheme(
-        backgroundColor: Colors.white,
-        foregroundColor: Color(0xFF1E2937),
-        elevation: 0,
-        centerTitle: false,
-      ),
-      cardTheme: const CardThemeData(
-        elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.all(Radius.circular(16)),
-        ),
-        color: Colors.white,
-      ),
-      inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-        fillColor: const Color(0xFFF1F5F9),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide.none,
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide.none,
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: Color(0xFF4F46E5), width: 2),
-        ),
-        errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: Color(0xFFEF4444), width: 2),
-        ),
-        focusedErrorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: Color(0xFFEF4444), width: 2),
-        ),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      ),
-      elevatedButtonTheme: ElevatedButtonThemeData(
-        style: ElevatedButton.styleFrom(
-          backgroundColor: const Color(0xFF4F46E5),
-          foregroundColor: Colors.white,
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-        ),
-      ),
-      outlinedButtonTheme: OutlinedButtonThemeData(
-        style: OutlinedButton.styleFrom(
-          foregroundColor: const Color(0xFF4F46E5),
-          side: const BorderSide(color: Color(0xFF4F46E5)),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-        ),
-      ),
-      textButtonTheme: TextButtonThemeData(
-        style: TextButton.styleFrom(
-          foregroundColor: const Color(0xFF4F46E5),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(8),
-          ),
-        ),
-      ),
-      chipTheme: ChipThemeData(
-        backgroundColor: const Color(0xFFF1F5F9),
-        selectedColor: const Color(0xFF4F46E5).withOpacity(0.1),
-        labelStyle: const TextStyle(color: Color(0xFF1E2937)),
-        secondaryLabelStyle: const TextStyle(color: Colors.white),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-        ),
-      ),
-      floatingActionButtonTheme: const FloatingActionButtonThemeData(
-        backgroundColor: Color(0xFF4F46E5),
-        foregroundColor: Colors.white,
-      ),
-      bottomNavigationBarTheme: const BottomNavigationBarThemeData(
-        backgroundColor: Colors.white,
-        selectedItemColor: Color(0xFF4F46E5),
-        unselectedItemColor: Color(0xFF94A3B8),
-        elevation: 0,
-      ),
-    );
-  }
+class _SplashScreen extends StatelessWidget {
+  const _SplashScreen();
 
-  // ============================================================
-  //  THÈME SOMBRE
-  // ============================================================
-
-  ThemeData _buildDarkTheme() {
-    return ThemeData(
-      brightness: Brightness.dark,
-      primaryColor: const Color(0xFF4F46E5),
-      primarySwatch: Colors.indigo,
-      useMaterial3: true,
-      scaffoldBackgroundColor: const Color(0xFF0F172A),
-      colorScheme: const ColorScheme.dark(
-        primary: Color(0xFF4F46E5),
-        secondary: Color(0xFF7C3AED),
-        surface: Color(0xFF1E2937),
-        background: Color(0xFF0F172A),
-        error: Color(0xFFEF4444),
-        //success: Color(0xFF22C55E),
-        //warning: Color(0xFFF59E0B),
-      ),
-      appBarTheme: const AppBarTheme(
-        backgroundColor: Color(0xFF1E2937),
-        foregroundColor: Colors.white,
-        elevation: 0,
-        centerTitle: false,
-      ),
-      cardTheme: const CardThemeData(
-        elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.all(Radius.circular(16)),
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Scaffold(
+      backgroundColor: isDark ? const Color(0xFF0A0A0A) : Colors.white,
+      body: Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            SizedBox(
+              width: 40,
+              height: 40,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.5,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+            ),
+            const SizedBox(height: 20),
+            Text(
+              'Chargement…',
+              style: TextStyle(
+                fontSize: 14,
+                letterSpacing: 0.2,
+                color: isDark ? Colors.grey[400] : Colors.grey[600],
+              ),
+            ),
+          ],
         ),
-        color: Color(0xFF1E2937),
-      ),
-      inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-        fillColor: const Color(0xFF334155),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide.none,
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide.none,
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: Color(0xFF4F46E5), width: 2),
-        ),
-        errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: Color(0xFFEF4444), width: 2),
-        ),
-        focusedErrorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: Color(0xFFEF4444), width: 2),
-        ),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      ),
-      elevatedButtonTheme: ElevatedButtonThemeData(
-        style: ElevatedButton.styleFrom(
-          backgroundColor: const Color(0xFF4F46E5),
-          foregroundColor: Colors.white,
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-        ),
-      ),
-      outlinedButtonTheme: OutlinedButtonThemeData(
-        style: OutlinedButton.styleFrom(
-          foregroundColor: const Color(0xFF4F46E5),
-          side: const BorderSide(color: Color(0xFF4F46E5)),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-        ),
-      ),
-      textButtonTheme: TextButtonThemeData(
-        style: TextButton.styleFrom(
-          foregroundColor: const Color(0xFF4F46E5),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(8),
-          ),
-        ),
-      ),
-      chipTheme: ChipThemeData(
-        backgroundColor: const Color(0xFF334155),
-        selectedColor: const Color(0xFF4F46E5).withOpacity(0.2),
-        labelStyle: const TextStyle(color: Colors.white),
-        secondaryLabelStyle: const TextStyle(color: Colors.white),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-        ),
-      ),
-      floatingActionButtonTheme: const FloatingActionButtonThemeData(
-        backgroundColor: Color(0xFF4F46E5),
-        foregroundColor: Colors.white,
-      ),
-      bottomNavigationBarTheme: const BottomNavigationBarThemeData(
-        backgroundColor: Color(0xFF1E2937),
-        selectedItemColor: Color(0xFF4F46E5),
-        unselectedItemColor: Color(0xFF64748B),
-        elevation: 0,
       ),
     );
   }

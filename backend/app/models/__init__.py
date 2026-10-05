@@ -11,32 +11,18 @@
 # ============================================================
 from .user import User
 from .subject import Subject, UserSubject
-
-
-# ============================================================
-# MODÈLES VIDÉO
-# ============================================================
 from .video_script import VideoScript
 from .chapter import Chapter
 from .user_progress import UserProgress
 from .video_report import VideoReport
-
-# ============================================================
-# MODÈLES CHAT
-# ============================================================
 from .chat_history import ChatHistory
-
-# ============================================================
-# MODÈLES LIVRES
-# ============================================================
 from .book import Book
 from .book_comment import BookComment
 from .book_like import BookLike
 from .comment_like import CommentLike
+from .video_comment import VideoComment
+from .password_reset_token import PasswordResetToken
 
-# ============================================================
-# EXPORTS
-# ============================================================
 __all__ = [
     # Base
     "User",
@@ -47,6 +33,8 @@ __all__ = [
     "Chapter",
     "UserProgress",
     "VideoReport",
+    "VideoComment",
+
     # Chat
     "ChatHistory",
     # Livres
@@ -54,4 +42,5 @@ __all__ = [
     "BookComment",
     "BookLike",
     "CommentLike",
+    "PasswordResetToken"
 ]
