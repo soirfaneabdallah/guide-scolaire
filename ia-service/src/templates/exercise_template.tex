@@ -1,0 +1,98 @@
+\documentclass[12pt,a4paper]{article}
+
+% ============================================================
+% PACKAGES
+% ============================================================
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath}
+\usepackage{amsfonts}
+\usepackage{amssymb}
+\usepackage{makeidx}
+\usepackage{graphicx}
+\usepackage{titletoc}
+\usepackage{mathptmx} % Times New Roman
+\usepackage{tgschola}
+\usepackage{tikz}
+\usepackage{url}
+%\usepackage{courier}
+\usepackage{sectsty}
+\usepackage{eso-pic}
+\usepackage{xcolor}
+\usepackage[T1]{fontenc}
+\usepackage{tcolorbox}
+\usepackage{shorttoc}
+\usepackage{fancyhdr}
+\usepackage{pdfpages}
+\usepackage{enumitem}
+\usepackage{enumerate,pifont}
+\usepackage[french]{babel}
+\usepackage[Lenny]{fncychap}% le package pour boite des chapitres 
+\usepackage{xcolor}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18} % Utilisation de la version 1.18 de pgfplots
+\usepackage{charter}
+\usepackage[normalem]{ulem}
+\usepackage[hidelinks]{hyperref}
+
+
+% ============================================================
+% GÉOMÉTRIE
+% ============================================================
+\usepackage[left=1.4cm,right=1.4cm,top=2cm,bottom=2cm]{geometry}
+
+% ============================================================
+% COULEURS
+% ============================================================
+\definecolor{primary}{RGB}{30, 64, 175}
+\definecolor{secondary}{RGB}{220, 38, 38}
+\definecolor{lightgray}{RGB}{245, 245, 245}
+
+% ============================================================
+% EN-TÊTE / PIED DE PAGE
+% ============================================================
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\textcolor{primary}{\textbf{E-learningAI}}}
+\fancyhead[R]{\textcolor{primary}{%%SUBJECT%%}}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0.4pt}
+
+% ============================================================
+% STYLES D'EXERCICES
+% ============================================================
+\newtcolorbox{exercice}[1][]{
+    colback=lightgray,
+    colframe=primary,
+    fonttitle=\bfseries,
+    title=Exercice #1,
+    sharp corners,
+    boxrule=0.5pt
+}
+
+\newtcolorbox{correction}{
+    colback=white,
+    colframe=secondary,
+    fonttitle=\bfseries,
+    title=Correction,
+    sharp corners,
+    boxrule=0.5pt
+}
+
+% ============================================================
+% DOCUMENT
+% ============================================================
+\begin{document}
+
+% Page de titre
+\begin{center}
+    {\Huge \textbf{\textcolor{primary}{%%TITLE%%}}} \\[0.5cm]
+    {\Large %%SUBJECT%% — Niveau %%LEVEL%%} \\[0.3cm]
+    {\large Généré le %%DATE%%}
+\end{center}
+
+\vspace{1cm}
+
+%%CONTENT%%
+
+\end{document}

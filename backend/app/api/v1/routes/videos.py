@@ -49,6 +49,7 @@ from ....schemas.video_schemas import (
     VideoGenerationRequest,
     VideoGenerationResponse,
     VideoJobResponse,
+     AnalyzeTopicRequest,
 )
 from ....repositories.video_repository import VideoRepository
 
@@ -981,7 +982,36 @@ async def get_video_suggestions(
                 "duration_seconds": v.estimated_duration_seconds or 0,
                 "views_count": v.views_count or 0,
                 "rating_average": v.rating_average or 0.0,
+                "thumbnail_url": v.thumbnail_url,
             }
             for v in top
         ]
     }
+    
+@router.post("/analyze-topic")
+async def analyze_topic(
+    request: AnalyzeTopicRequest,
+    current_user: User = Depends(get_current_active_user),
+):
+    """
+    Analyse un sujet et retourne :
+    - La matière détectée
+    - La notion identifiée
+    - Les concepts clés
+    - Des questions de clarification
+    """
+    logger.info(f"🧠 [Analyze] '{request.topic}' (niveau {request.level})")
+
+    ia = IAServiceClient()
+    result = await ia.analyze_topic(
+        topic=request.topic,
+        level=request.level,
+    )
+
+    if not result:
+        raise HTTPException(
+            status_code=500,
+            detail="Impossible d'analyser le sujet",
+        )
+
+    return result

@@ -340,3 +340,7 @@ class CommentCreateResponse(BaseModel):
 class CommentListResponse(BaseModel):
     comments: List[CommentResponse]
     total: int
+    
+class AnalyzeTopicRequest(BaseModel):
+    topic: str = Field(..., min_length=3, max_length=500)
+    level: str = "4ème"

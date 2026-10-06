@@ -8,6 +8,7 @@ class SuggestionModel {
   final int durationSeconds;
   final int viewsCount;
   final double ratingAverage;
+  final String? thumbnailUrl;   // ✅ AJOUTÉ
 
   const SuggestionModel({
     required this.scriptId,
@@ -17,6 +18,7 @@ class SuggestionModel {
     required this.durationSeconds,
     required this.viewsCount,
     required this.ratingAverage,
+    this.thumbnailUrl,          // ✅ AJOUTÉ
   });
 
   factory SuggestionModel.fromJson(Map<String, dynamic> json) {
@@ -28,6 +30,7 @@ class SuggestionModel {
       durationSeconds: json['duration_seconds'] ?? 0,
       viewsCount: json['views_count'] ?? 0,
       ratingAverage: (json['rating_average'] ?? 0).toDouble(),
+      thumbnailUrl: json['thumbnail_url'],   // ✅ AJOUTÉ
     );
   }
 

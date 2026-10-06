@@ -289,25 +289,42 @@ class IAServiceClient:
                 logger.error(f"❌ [IA] regenerate_scene échoué: {e}")
                 return None
     async def generate_thumbnail(
+            self,
+            title: str,
+            subject: str,
+            concept: str,
+        ) -> Optional[bytes]:
+            """Demande à ia-service de générer une miniature (PNG bytes)."""
+            async with httpx.AsyncClient(timeout=180.0) as client:
+                try:
+                    resp = await client.post(
+                        f"{self.BASE_URL}/api/thumbnail/generate",
+                        json={
+                            "title": title,
+                            "subject": subject,
+                            "concept": concept,
+                        },
+                    )
+                    resp.raise_for_status()
+                    logger.info(f"✅ [IA] Miniature reçue ({len(resp.content)} octets)")
+                    return resp.content
+                except Exception as e:
+                    logger.error(f"❌ [IA] generate_thumbnail: {type(e).__name__}: {e}")
+                    return None
+    async def analyze_topic(
         self,
-        title: str,
-        subject: str,
-        concept: str,
-    ) -> Optional[bytes]:
-        """Demande à ia-service de générer une miniature (PNG bytes)."""
-        async with httpx.AsyncClient(timeout=180.0) as client:
+        topic: str,
+        level: str = "4ème",
+    ) -> Optional[dict]:
+        """Analyse un sujet via ia-service."""
+        async with httpx.AsyncClient(timeout=60.0) as client:
             try:
                 resp = await client.post(
-                    f"{self.BASE_URL}/api/thumbnail/generate",
-                    json={
-                        "title": title,
-                        "subject": subject,
-                        "concept": concept,
-                    },
+                    f"{self.BASE_URL}/api/script/analyze-topic",
+                    json={"topic": topic, "level": level},
                 )
                 resp.raise_for_status()
-                logger.info(f"✅ [IA] Miniature reçue ({len(resp.content)} octets)")
-                return resp.content
+                return resp.json()
             except Exception as e:
-                logger.error(f"❌ [IA] generate_thumbnail: {type(e).__name__}: {e}")
+                logger.error(f"❌ [IA] analyze_topic: {type(e).__name__}: {e}")
                 return None

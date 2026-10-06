@@ -1,6 +1,8 @@
 // frontend/lib/features/videos/presentation/widgets/video_card.dart
 
 import 'package:flutter/material.dart';
+
+import '../../../../core/config/environment.dart';
 import '../../domain/entities/video_script.dart';
 
 class VideoCard extends StatelessWidget {
@@ -153,6 +155,7 @@ class VideoCard extends StatelessWidget {
       child: Stack(
         fit: StackFit.expand,
         children: [
+          // 1. Fond dégradé (fallback si l'image ne charge pas)
           Container(
             decoration: BoxDecoration(
               gradient: LinearGradient(
@@ -165,14 +168,31 @@ class VideoCard extends StatelessWidget {
               ),
             ),
           ),
-          if (video.thumbnailUrl != null)
+
+          // 2. Miniature générée (si disponible)
+          if (video.thumbnailUrl != null && video.thumbnailUrl!.isNotEmpty)
             Positioned.fill(
               child: Image.network(
-                video.thumbnailUrl!,
+                _resolveThumbnailUrl(video.thumbnailUrl!),
                 fit: BoxFit.cover,
+                loadingBuilder: (context, child, progress) {
+                  if (progress == null) return child;
+                  return Container(
+                    color: Colors.black12,
+                    child: const Center(
+                      child: SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    ),
+                  );
+                },
                 errorBuilder: (_, __, ___) => const SizedBox.shrink(),
               ),
             ),
+
+          // 3. Bouton play central
           Center(
             child: Container(
               width: 48,
@@ -188,6 +208,8 @@ class VideoCard extends StatelessWidget {
               ),
             ),
           ),
+
+          // 4. Badge "Terminé"
           if (isCompleted)
             Positioned(
               top: 8,
@@ -219,6 +241,8 @@ class VideoCard extends StatelessWidget {
                 ),
               ),
             ),
+
+          // 5. Durée en bas à droite
           Positioned(
             bottom: 8,
             right: 8,
@@ -241,6 +265,8 @@ class VideoCard extends StatelessWidget {
               ),
             ),
           ),
+
+          // 6. Barre de progression (si en cours)
           if (progressPercent > 0 && !isCompleted)
             Positioned(
               bottom: 0,
@@ -259,6 +285,40 @@ class VideoCard extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  // ============================================================
+  // RÉSOLUTION DE L'URL DE LA MINIATURE
+  // ============================================================
+
+  /// Construit l'URL complète de la miniature.
+  ///
+  /// - Si l'URL est absolue (`http://...`), on la garde telle quelle.
+  /// - Si elle est relative (`/uploads/...`), on préfixe avec `baseUrl`.
+  String _resolveThumbnailUrl(String url) {
+    // URL déjà absolue
+    if (url.startsWith('http://') || url.startsWith('https://')) {
+      return url;
+    }
+
+    // Retirer un éventuel `/api/v1` en fin de baseUrl
+    String base = EnvironmentConfig.baseUrl;
+    if (base.endsWith('/api/v1')) {
+      base = base.substring(0, base.length - 7);
+    }
+    if (base.endsWith('/api/v1/')) {
+      base = base.substring(0, base.length - 8);
+    }
+
+    // S'assurer qu'il n'y a pas de double slash
+    if (base.endsWith('/') && url.startsWith('/')) {
+      return '$base${url.substring(1)}';
+    }
+    if (!base.endsWith('/') && !url.startsWith('/')) {
+      return '$base/$url';
+    }
+
+    return '$base$url';
   }
 
   // ============================================================

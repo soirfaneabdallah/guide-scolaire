@@ -17,7 +17,7 @@ from src.schemas.video_schemas import (
 from src.services.script.planner import PlannerService
 from src.services.script.narrator import NarratorService
 from src.services.script.coder import CoderService
-
+from src.services.llm.ollama_client import OllamaClient
 logger = logging.getLogger(__name__)
 
 
@@ -341,3 +341,92 @@ async def regenerate_scene(request: RegenerateSceneRequest):
 
     logger.info(f"✅ [Regenerate] Scène {idx} mise à jour")
     return RegenerateSceneResponse(scene=scene)
+
+class AnalyzeTopicRequest(BaseModel):
+    topic: str
+    level: str = "4ème"
+
+
+@router.post("/analyze-topic")
+async def analyze_topic(request: AnalyzeTopicRequest):
+        """
+        Analyse un sujet pour préparer la génération de vidéo.
+        """
+        logger.info(f"🧠 [Analyze] Sujet : {request.topic[:80]}")
+
+        system = """Tu es un expert pédagogique.
+
+    Analyse ce sujet et réponds UNIQUEMENT en JSON valide :
+    {
+    "subject": "<matière>",
+    "notion": "<notion précise>",
+    "concepts": ["<concept 1>", "<concept 2>", ...],
+    "questions": [
+        {
+        "id": "aspect",
+        "question": "Quel aspect veux-tu approfondir ?",
+        "options": ["Démonstration", "Applications pratiques", "Exercices"],
+        "default_index": 1
+        },
+        {
+        "id": "style",
+        "question": "Tu préfères :",
+        "options": ["Des exemples concrets", "Des formules"],
+        "default_index": 0
+        },
+        {
+        "id": "experience",
+        "question": "As-tu déjà vu ce sujet ?",
+        "options": ["Non, jamais", "Oui, mais je n'ai pas compris", "Oui, je veux réviser"],
+        "default_index": 1
+        }
+    ]
+    }
+
+    N'invente pas d'options farfelues. Les options doivent être :
+    - Adaptées au sujet
+    - Pertinentes pour un élève comorien de {level}
+    - Courtes (max 40 caractères)"""
+
+        user = f"Sujet : {request.topic}\nNiveau : {request.level}"
+
+        llm = OllamaClient()
+        response = await llm.complete(
+            system=system,
+            user=user,
+            max_tokens=800,
+        )
+
+        if not response:
+            # Fallback générique
+            return {
+                "subject": "Général",
+                "notion": request.topic,
+                "concepts": [],
+                "questions": [
+                    {
+                        "id": "aspect",
+                        "question": "Quel aspect veux-tu approfondir ?",
+                        "options": ["Définition", "Exemples", "Exercices"],
+                        "default_index": 1,
+                    },
+                ],
+            }
+
+        # Extraire le JSON
+        import json
+        import re
+        match = re.search(r'\{.*\}', response, re.DOTALL)
+        if match:
+            try:
+                return json.loads(match.group(0))
+            except Exception as e:
+                logger.error(f"❌ JSON invalide: {e}")
+
+        # Fallback
+        return {
+            "subject": "Général",
+            "notion": request.topic,
+            "concepts": [],
+            "questions": [],
+        }

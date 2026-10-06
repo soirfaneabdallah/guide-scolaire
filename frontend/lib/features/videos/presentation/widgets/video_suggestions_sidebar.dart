@@ -3,8 +3,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../../../../core/constants/app_colors.dart';
-import '../../../../../core/routing/app_routes.dart';
+import '../../../../core/config/environment.dart';
+import '../../../../core/constants/app_colors.dart';
+import '../../../../core/routing/app_routes.dart';
 import '../../data/models/suggestion_model.dart';
 import '../providers/video_player_provider.dart';
 
@@ -28,6 +29,7 @@ class VideoSuggestionsSidebar extends StatelessWidget {
               padding: const EdgeInsets.all(24),
               child: Text(
                 'Aucune suggestion pour le moment',
+                textAlign: TextAlign.center,
                 style: TextStyle(color: AppColors.textSecondaryDark),
               ),
             ),
@@ -83,7 +85,7 @@ class VideoSuggestionsSectionMobile extends StatelessWidget {
               ),
             ),
             SizedBox(
-              height: 180,
+              height: 200,   // ✅ Augmenté pour la miniature
               child: ListView.builder(
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -105,11 +107,12 @@ class VideoSuggestionsSectionMobile extends StatelessWidget {
 }
 
 // ============================================================
-// CARTE SUGGESTION
+// CARTE SUGGESTION (avec miniature)
 // ============================================================
 
 class _SuggestionCard extends StatelessWidget {
   final SuggestionModel s;
+
   const _SuggestionCard({required this.s});
 
   @override
@@ -124,9 +127,12 @@ class _SuggestionCard extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _Thumbnail(),
+              // ✅ Miniature 16:9 (140x80)
+              _SuggestionThumbnail(s: s),
               const SizedBox(width: 10),
-              Expanded(child: _Info(s: s)),
+
+              // Infos
+              Expanded(child: _SuggestionInfo(s: s)),
             ],
           ),
         ),
@@ -149,47 +155,167 @@ class _SuggestionCard extends StatelessWidget {
   }
 }
 
-class _Thumbnail extends StatelessWidget {
+// ============================================================
+// MINIATURE DE LA SUGGESTION
+// ============================================================
+
+class _SuggestionThumbnail extends StatelessWidget {
+  final SuggestionModel s;
+
+  const _SuggestionThumbnail({required this.s});
+
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: 140,
-      height: 80,
-      decoration: BoxDecoration(
-        gradient: AppColors.primaryGradient,
-        borderRadius: BorderRadius.circular(AppColors.radiusSmall),
-      ),
-      child: const Center(
-        child: Icon(
-          Icons.play_circle_outline,
-          color: Colors.white,
-          size: 32,
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(AppColors.radiusSmall),
+      child: SizedBox(
+        width: 140,
+        height: 80,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            // 1. Fond dégradé (fallback)
+            Container(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    AppColors.primary,
+                    AppColors.primary.withValues(alpha: 0.7),
+                  ],
+                ),
+              ),
+            ),
+
+            // 2. Miniature générée (si disponible)
+            if (s.thumbnailUrl != null && s.thumbnailUrl!.isNotEmpty)
+              Positioned.fill(
+                child: Image.network(
+                  _resolveThumbnailUrl(s.thumbnailUrl!),
+                  fit: BoxFit.cover,
+                  loadingBuilder: (context, child, progress) {
+                    if (progress == null) return child;
+                    return Container(
+                      color: Colors.black12,
+                      child: const Center(
+                        child: SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                  errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                ),
+              ),
+
+            // 3. Icône play centrale (discrète)
+            Center(
+              child: Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.5),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.play_arrow_rounded,
+                  color: Colors.white,
+                  size: 20,
+                ),
+              ),
+            ),
+
+            // 4. Durée en bas à droite
+            if (s.durationSeconds > 0)
+              Positioned(
+                bottom: 4,
+                right: 4,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.8),
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                  child: Text(
+                    '${(s.durationSeconds / 60).ceil()} min',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+          ],
         ),
       ),
     );
   }
+
+  /// Construit l'URL complète de la miniature.
+  String _resolveThumbnailUrl(String url) {
+    if (url.startsWith('http://') || url.startsWith('https://')) {
+      return url;
+    }
+
+    String base = EnvironmentConfig.baseUrl;
+    if (base.endsWith('/api/v1')) {
+      base = base.substring(0, base.length - 7);
+    }
+    if (base.endsWith('/api/v1/')) {
+      base = base.substring(0, base.length - 8);
+    }
+
+    if (base.endsWith('/') && url.startsWith('/')) {
+      return '$base${url.substring(1)}';
+    }
+    if (!base.endsWith('/') && !url.startsWith('/')) {
+      return '$base/$url';
+    }
+
+    return '$base$url';
+  }
 }
 
-class _Info extends StatelessWidget {
+// ============================================================
+// INFOS DE LA SUGGESTION
+// ============================================================
+
+class _SuggestionInfo extends StatelessWidget {
   final SuggestionModel s;
-  const _Info({required this.s});
+
+  const _SuggestionInfo({required this.s});
 
   @override
   Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
       children: [
+        // Titre (2 lignes max)
         Text(
           s.title,
           style: const TextStyle(
             color: Colors.white,
             fontSize: 13,
             fontWeight: FontWeight.w500,
+            height: 1.25,
           ),
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
         ),
         const SizedBox(height: 4),
+
+        // Matière
         if (s.subjectName != null)
           Text(
             s.subjectName!,
@@ -197,15 +323,50 @@ class _Info extends StatelessWidget {
               color: AppColors.textSecondaryDark,
               fontSize: 11,
             ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
+
+        // Vues
         Text(
-          '${s.durationLabel} · ${s.viewsLabel}',
+          '${_formatViews(s.viewsCount)} vues',
           style: const TextStyle(
             color: AppColors.textTertiaryDark,
             fontSize: 11,
           ),
         ),
+
+        // Note (si disponible)
+        if (s.ratingAverage > 0) ...[
+          const SizedBox(height: 2),
+          Row(
+            children: [
+              Icon(
+                Icons.star_rounded,
+                size: 12,
+                color: Colors.amber[700],
+              ),
+              const SizedBox(width: 2),
+              Text(
+                s.ratingAverage.toStringAsFixed(1),
+                style: const TextStyle(
+                  color: AppColors.textTertiaryDark,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+        ],
       ],
     );
+  }
+
+  String _formatViews(int views) {
+    if (views < 1000) return '$views';
+    if (views < 1000000) {
+      return '${(views / 1000).toStringAsFixed(1).replaceAll('.0', '')} k';
+    }
+    return '${(views / 1000000).toStringAsFixed(1).replaceAll('.0', '')} M';
   }
 }

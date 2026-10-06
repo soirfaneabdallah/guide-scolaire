@@ -1,4 +1,4 @@
-# 📚 Guide Scolaire Comores
+# 📚 E-learningAI
 
 ## 🎓 Plateforme éducative d'aide aux devoirs et de suivi scolaire pour les élèves comoriens.
 
