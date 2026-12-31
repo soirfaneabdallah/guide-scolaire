@@ -41,8 +41,21 @@ class _DashboardSubjectViewState extends State<DashboardSubjectView> {
     final authProvider = context.read<AuthProvider>();
     final apiClient = context.read<ApiClient>();
 
-    // ✅ Niveau de l'élève par défaut
-    _selectedLevel = authProvider.userLevel ?? '3ème';
+    // Le profil peut contenir un niveau général ("Collège" / "Lycée")
+    // alors que ce menu attend un niveau précis (6ème, 5ème, etc.).
+    const availableLevels = {
+      '6ème',
+      '5ème',
+      '4ème',
+      '3ème',
+      'Seconde',
+      'Première',
+      'Terminale',
+    };
+    final profileLevel = authProvider.userLevel?.trim();
+    _selectedLevel = profileLevel != null && availableLevels.contains(profileLevel)
+        ? profileLevel
+        : '3ème';
 
     _videoProvider = VideoProvider(
       videoRepository: VideoRepository(apiClient: apiClient),
