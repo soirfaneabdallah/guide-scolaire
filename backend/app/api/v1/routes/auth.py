@@ -270,8 +270,8 @@ class ForgotPasswordRequest(BaseModel):
 
 
 class ResetPasswordRequest(BaseModel):
-    token: str
-    new_password: str = Field(..., min_length=6)
+    token: str = Field(..., min_length=32, max_length=256)
+    new_password: str = Field(..., min_length=8, max_length=72)
 
 
 # ============================================================
@@ -398,11 +398,10 @@ async def reset_password(
         raise HTTPException(404, detail="Utilisateur introuvable")
 
     # 3. Valider le nouveau mot de passe
-    if len(request.new_password) < 6:
-        raise HTTPException(400, detail="Mot de passe trop court (min 6)")
+    from ....core.security import get_password_hash
 
     # 4. Mettre à jour le mot de passe
-    user.password_hash = hash_password(request.new_password)   # ← adapter selon ton hashage
+    user.password_hash = get_password_hash(request.new_password)
     db.add(user)
 
     # 5. Marquer le token comme utilisé
