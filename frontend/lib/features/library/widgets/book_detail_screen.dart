@@ -29,7 +29,6 @@ class _BookDetailScreenState extends State<BookDetailScreen>
   final FocusNode _focusNode = FocusNode();
 
   int? _replyingTo;
-  String? _replyToName;
   bool _isLiked = false;
   bool _isSubmitting = false;
   final Map<int, bool> _commentLikes = {};
@@ -75,11 +74,9 @@ class _BookDetailScreenState extends State<BookDetailScreen>
     setState(() {
       if (_replyingTo == commentId) {
         _replyingTo = null;
-        _replyToName = null;
         _commentController.clear();
       } else {
         _replyingTo = commentId;
-        _replyToName = userName;
         _commentController.clear();
         _focusNode.requestFocus();
       }
@@ -89,7 +86,6 @@ class _BookDetailScreenState extends State<BookDetailScreen>
   void _cancelReply() {
     setState(() {
       _replyingTo = null;
-      _replyToName = null;
       _commentController.clear();
     });
   }
@@ -846,7 +842,6 @@ class _BookDetailScreenState extends State<BookDetailScreen>
         _commentController.clear();
         setState(() {
           _replyingTo = null;
-          _replyToName = null;
           _isSubmitting = false;
         });
         await _loadComments();
