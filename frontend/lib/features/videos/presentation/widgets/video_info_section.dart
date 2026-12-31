@@ -93,7 +93,7 @@ class _DescriptionBox extends StatelessWidget {
       child: Text(
         text,
         style: TextStyle(
-          color: AppColors.textPrimaryDark.withOpacity(0.85),
+          color: AppColors.textPrimaryDark.withValues(alpha: 0.85),
           height: 1.5,
         ),
       ),
