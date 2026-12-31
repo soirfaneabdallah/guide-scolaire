@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     APP_NAME: str = "E-learningAI"
     APP_VERSION: str = "1.0.0"
     DEBUG: bool = False
+    ENVIRONMENT: str = "development"
     ALLOWED_ORIGINS: List[str] = Field(default_factory=lambda: ["http://localhost:57270", "http://127.0.0.1:57270"])
     SMTP_HOST: str = ""
     SMTP_PORT: int = 587
