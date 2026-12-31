@@ -197,7 +197,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 // Notifier le changement de thème
               }
             },
-            activeColor: AppColors.primary,
+            activeThumbColor: AppColors.primary,
             secondary: Icon(
               settings.darkMode ? Icons.dark_mode : Icons.light_mode,
               color: settings.darkMode ? Colors.amber : Colors.orange,
