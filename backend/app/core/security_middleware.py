@@ -14,6 +14,9 @@ class SecurityHeadersAndRateLimitMiddleware(BaseHTTPMiddleware):
             "/api/v1/auth/register": (8, 3600),
             "/api/v1/auth/forgot-password": (3, 3600),
             "/api/v1/auth/reset-password": (8, 3600),
+            "/api/v1/agent/execute": (5, 60),
+            "/api/v1/books/upload": (12, 3600),
+            "/api/v1/auth/me/avatar": (8, 3600),
         }
 
     async def dispatch(self, request, call_next):
@@ -28,6 +31,10 @@ class SecurityHeadersAndRateLimitMiddleware(BaseHTTPMiddleware):
             retry = max(1, int(window - (now - bucket[0])))
             return JSONResponse(status_code=429, content={"detail": "Trop de requêtes. Réessayez plus tard."}, headers={"Retry-After": str(retry)})
         bucket.append(now)
+        if len(self.events) > 5000:
+            for old_key, old_bucket in list(self.events.items()):
+                if not old_bucket or now - old_bucket[-1] > 3600:
+                    self.events.pop(old_key, None)
 
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
