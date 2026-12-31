@@ -291,7 +291,7 @@ class _CameraScreenState extends State<CameraScreen> {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
                 decoration: BoxDecoration(
-                  color: Colors.black.withOpacity(0.6),
+                  color: Colors.black.withValues(alpha: 0.6),
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: const Text(
@@ -316,7 +316,7 @@ class CropOverlayPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
-      ..color = Colors.white.withOpacity(0.3)
+      ..color = Colors.white.withValues(alpha: 0.3)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2;
     
@@ -346,7 +346,7 @@ class CropOverlayPainter extends CustomPainter {
   }
 
   void _drawGrid(Canvas canvas, Rect rect, Paint paint) {
-    paint.color = Colors.white.withOpacity(0.2);
+    paint.color = Colors.white.withValues(alpha: 0.2);
     paint.strokeWidth = 1;
     paint.style = PaintingStyle.stroke;
     
