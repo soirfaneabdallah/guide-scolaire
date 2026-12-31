@@ -20,32 +20,8 @@ class SidebarProfile extends StatefulWidget {
   State<SidebarProfile> createState() => _SidebarProfileState();
 }
 
-class _SidebarProfileState extends State<SidebarProfile>
-    with SingleTickerProviderStateMixin {
+class _SidebarProfileState extends State<SidebarProfile> {
   bool _isHovered = false;
-  late AnimationController _animationController;
-  late Animation<double> _scaleAnimation;
-
-  @override
-  void initState() {
-    super.initState();
-    _animationController = AnimationController(
-      duration: const Duration(milliseconds: 200),
-      vsync: this,
-    );
-    _scaleAnimation = Tween<double>(begin: 1.0, end: 1.02).animate(
-      CurvedAnimation(
-        parent: _animationController,
-        curve: Curves.easeOut,
-      ),
-    );
-  }
-
-  @override
-  void dispose() {
-    _animationController.dispose();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -138,11 +114,9 @@ class _SidebarProfileState extends State<SidebarProfile>
       child: MouseRegion(
         onEnter: (_) {
           setState(() => _isHovered = true);
-          _animationController.forward();
         },
         onExit: (_) {
           setState(() => _isHovered = false);
-          _animationController.reverse();
         },
         cursor: SystemMouseCursors.click,
         child: GestureDetector(
