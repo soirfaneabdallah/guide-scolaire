@@ -35,6 +35,8 @@ class SecurityHeadersAndRateLimitMiddleware(BaseHTTPMiddleware):
             for old_key, old_bucket in list(self.events.items()):
                 if not old_bucket or now - old_bucket[-1] > 3600:
                     self.events.pop(old_key, None)
+            while len(self.events) > 5000:
+                self.events.pop(next(iter(self.events)))
 
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
