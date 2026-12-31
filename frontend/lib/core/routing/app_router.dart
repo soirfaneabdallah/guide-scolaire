@@ -46,6 +46,7 @@ class AppRouter {
       case AppRoutes.register:
         return _fadeRoute(settings, (_) => const RegisterPage());
 
+      case AppRoutes.profile:
       case AppRoutes.profileEdit:
         return _slideRoute(settings, (_) => const ProfileEditScreen());
 
