@@ -45,12 +45,12 @@ def login(
 ):
     """Authentification utilisateur"""
     auth_service = AuthService(db)
-    logger.info(f"Attempting login for user: {request.email}")
+    logger.info("Login attempt")
     try:
         result = auth_service.login(request.email, request.password)
         return result
     except ValueError as e:
-        logger.warning(f"Login failed for user: {request.email}. Error: {str(e)}")
+        logger.warning("Login rejected")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=str(e)
@@ -289,13 +289,13 @@ async def forgot_password(
     ⚠️ Pour des raisons de sécurité, on renvoie TOUJOURS un succès
     (même si l'email n'existe pas) pour éviter l'énumération de comptes.
     """
-    logger.info(f"🔐 [Auth] Demande reset pour {request.email}")
+    logger.info("Password reset requested")
 
     # 1. Chercher l'utilisateur
     user = db.query(User).filter(User.email == request.email.lower()).first()
 
     if not user:
-        logger.warning(f"⚠️ [Auth] Email inconnu : {request.email}")
+        logger.info("Password reset request did not match an account")
         # ⚠️ On renvoie quand même un succès
         return {
             "message": "Si un compte existe avec cet email, un lien de "
@@ -328,7 +328,7 @@ async def forgot_password(
         reset_token=token.token,
     )
 
-    logger.info(f"✅ [Auth] Token créé pour {user.email}")
+    logger.info("Password reset email processing completed")
 
     return {
         "message": "Si un compte existe avec cet email, un lien de "
@@ -377,7 +377,7 @@ async def reset_password(
     db: Session = Depends(get_db),
 ):
     """Réinitialise le mot de passe avec un token valide."""
-    logger.info("🔐 [Auth] Reset password avec token")
+    logger.info("Password reset submitted")
 
     # 1. Vérifier le token
     reset_token = db.query(PasswordResetToken).filter(
@@ -411,7 +411,7 @@ async def reset_password(
 
     db.commit()
 
-    logger.info(f"✅ [Auth] Mot de passe réinitialisé pour {user.email}")
+    logger.info("Password reset completed")
 
     return {
         "message": "Ton mot de passe a été réinitialisé. "
