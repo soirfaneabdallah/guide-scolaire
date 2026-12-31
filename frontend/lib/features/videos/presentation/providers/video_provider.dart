@@ -10,10 +10,8 @@ class VideoProvider extends ChangeNotifier {
     required VideoRepository videoRepository,
     required AuthProvider authProvider,
   })  : _repository = videoRepository,
-        _authProvider = authProvider;
 
   final VideoRepository _repository;
-  final AuthProvider _authProvider;
 
   // ============================================================
   // ÉTAT
