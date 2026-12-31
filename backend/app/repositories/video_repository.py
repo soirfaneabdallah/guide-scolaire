@@ -34,12 +34,19 @@ class VideoRepository:
         chapter: Optional[str] = None,
         page: int = 1,
         page_size: int = 20,
+        user_id: Optional[int] = None,
+        include_unvalidated: bool = False,
     ) -> Tuple[List[VideoScript], int]:
         """Récupère les vidéos d'une matière et d'un niveau"""
         query = self.db.query(VideoScript).filter(
             VideoScript.subject_id == subject_id,
             VideoScript.level == level,
         )
+        if not include_unvalidated:
+            visibility = VideoScript.is_validated.is_(True)
+            if user_id is not None:
+                visibility = or_(visibility, VideoScript.created_by == user_id)
+            query = query.filter(visibility)
         
         if chapter:
             query = query.filter(VideoScript.chapter == chapter)
