@@ -3,6 +3,7 @@
 import logging
 from html import escape
 import smtplib
+import ssl
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from typing import Optional
@@ -16,7 +17,7 @@ class EmailService:
     """
     Service d'envoi d'emails.
 
-    ⚠️ En dev : les emails sont loggés au lieu d'être envoyés.
+    En développement, les emails ne sont pas envoyés si SMTP n'est pas configuré.
     En prod : configure SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD.
     """
 
@@ -101,8 +102,8 @@ class EmailService:
             msg["To"] = to_email
             msg.attach(MIMEText(html_content, "html"))
 
-            with smtplib.SMTP(self.smtp_host, self.smtp_port) as server:
-                server.starttls()
+            with smtplib.SMTP(self.smtp_host, self.smtp_port, timeout=15) as server:
+                server.starttls(context=ssl.create_default_context())
                 server.login(self.smtp_user, self.smtp_password)
                 server.send_message(msg)
 
