@@ -392,6 +392,11 @@ async def reset_password(
     if changed != 1:
         db.rollback()
         raise HTTPException(status_code=400, detail="Ce lien est invalide ou a expiré.")
+    db.query(PasswordResetToken).filter(
+        PasswordResetToken.user_id == user.id,
+        PasswordResetToken.id != reset_token.id,
+        PasswordResetToken.used.is_(False),
+    ).update({"used": True, "used_at": datetime.utcnow()}, synchronize_session=False)
     db.commit()
 
     logger.info("Password reset completed")
