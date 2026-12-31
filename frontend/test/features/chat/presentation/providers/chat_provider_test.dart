@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mockito/mockito.dart';
 import 'package:guide_scolaire/features/chat/domain/entities/message.dart';
 import 'package:guide_scolaire/features/chat/repositories/chat_repository.dart';
 import 'package:guide_scolaire/features/chat/presentation/providers/chat_provider.dart';
@@ -48,7 +49,7 @@ class FakeChatRepository implements ChatRepository {
   Future<void> clearHistory({required int subjectId}) async {}
 }
 
-class FakeAuthProvider implements AuthProvider {}
+class FakeAuthProvider extends Mock implements AuthProvider {}
 
 void main() {
   late ChatProvider provider;
@@ -72,9 +73,9 @@ void main() {
       isUser: false,
       timestamp: DateTime.now(),
     );
-    repository.onSendMessage = ({required question, required subjectId}) async {
+    repository.onSendMessage = ({required String question, required int subjectId}) async {
       expect(subjectId, 1);
-      expect(question, question);
+      expect(question, "Qu'est-ce qu'une fraction ?");
       return responseMessage;
     };
 
