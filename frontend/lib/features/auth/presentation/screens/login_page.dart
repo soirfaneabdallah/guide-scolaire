@@ -280,7 +280,7 @@ class _LoginPageState extends State<LoginPage>
               height: 300,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: Colors.white.withOpacity(0.05),
+                color: Colors.white.withValues(alpha: 0.05),
               ),
             ),
           ),
@@ -292,7 +292,7 @@ class _LoginPageState extends State<LoginPage>
               height: 250,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: Colors.white.withOpacity(0.05),
+                color: Colors.white.withValues(alpha: 0.05),
               ),
             ),
           ),
@@ -346,7 +346,7 @@ class _LoginPageState extends State<LoginPage>
                       'Des vidéos pédagogiques générées à la demande, '
                       'adaptées à ton niveau et à ton rythme.',
                       style: TextStyle(
-                        color: Colors.white.withOpacity(0.75),
+                        color: Colors.white.withValues(alpha: 0.75),
                         fontSize: 16,
                         height: 1.5,
                       ),
@@ -357,7 +357,7 @@ class _LoginPageState extends State<LoginPage>
                 Text(
                   '© 2026 E-learningAI · Comores',
                   style: TextStyle(
-                    color: Colors.white.withOpacity(0.5),
+                    color: Colors.white.withValues(alpha: 0.5),
                     fontSize: 13,
                   ),
                 ),
@@ -672,7 +672,7 @@ class _LoginPageState extends State<LoginPage>
         style: ElevatedButton.styleFrom(
           backgroundColor: AppColors.primary,
           foregroundColor: Colors.white,
-          disabledBackgroundColor: AppColors.primary.withOpacity(0.6),
+          disabledBackgroundColor: AppColors.primary.withValues(alpha: 0.6),
           disabledForegroundColor: Colors.white70,
           elevation: 0,
           shadowColor: Colors.transparent,
