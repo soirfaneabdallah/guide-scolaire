@@ -26,7 +26,6 @@ class DashboardScreen extends StatelessWidget {
     }
 
     final userName = authProvider.userName ?? 'Élève';
-    final isMobile = MediaQuery.of(context).size.width < 600;
 
     return Scaffold(
       backgroundColor: AppColors.background,
