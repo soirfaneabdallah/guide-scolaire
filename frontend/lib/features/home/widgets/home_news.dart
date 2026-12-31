@@ -29,7 +29,7 @@ class HomeNews extends StatelessWidget {
         if (mobile)
           Column(children: [for (final item in news) _NewsCard(item: item)])
         else
-          Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             for (final item in news) Expanded(child: _NewsCard(item: item)),
           ]),
       ]),
