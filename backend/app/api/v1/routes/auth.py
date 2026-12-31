@@ -1,12 +1,8 @@
 # backend/app/api/v1/routes/auth.py
 
 from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File
-from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 import os
-import shutil
-from datetime import datetime
-from typing import Optional
 from ....core.database import get_db
 from ....core.dependencies import get_current_active_user
 from ....services.auth_service import AuthService
@@ -26,7 +22,6 @@ from ....models.password_reset_token import PasswordResetToken
 from ....services.email_service import EmailService
 from pydantic import BaseModel, EmailStr, Field
 from datetime import datetime
-import re
 import hashlib
 import logging
 
