@@ -29,6 +29,14 @@ class _HomeVideosScreenState extends State<HomeVideosScreen> {
 
     final apiClient = context.read<ApiClient>();
     final authProvider = context.read<AuthProvider>();
+    final dashboardProvider = context.read<DashboardProvider>();
+
+    // Les matières alimentent les cartes de navigation de l'accueil vidéo.
+    // Elles doivent être chargées après l'authentification, sinon la section
+    // reste vide et l'utilisateur ne peut pas ouvrir une matière.
+    if (authProvider.isAuthenticated) {
+      dashboardProvider.loadSubjectsWithAuth();
+    }
 
     _provider = VideoProvider(
       videoRepository: VideoRepository(apiClient: apiClient),
@@ -360,10 +368,23 @@ class _HomeVideosScreenState extends State<HomeVideosScreen> {
   }
 
   void _openVideo(VideoScript video) {
+    if (video.id.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Cette vidéo ne possède pas d’identifiant valide.')),
+      );
+      return;
+    }
+
     Navigator.pushNamed(
       context,
       '/video',
-      arguments: {'scriptId': video.id},
+      arguments: {
+        'scriptId': video.id,
+        'title': video.title,
+        'description': video.description,
+        'level': video.level,
+        'duration': video.estimatedDurationSeconds,
+      },
     );
   }
 
