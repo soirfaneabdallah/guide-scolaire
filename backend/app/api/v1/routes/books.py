@@ -8,6 +8,7 @@ import uuid
 from ....core.database import get_db
 from ....core.dependencies import get_current_active_user, get_current_active_user_optional
 from ....models.user import User
+from ....models.book import Book
 from ....repositories.book_repository import BookRepository
 from ..schemas.book_schemas import (
     BookCreate,
@@ -22,6 +23,12 @@ from ..schemas.book_schemas import (
 
 
 router = APIRouter(prefix="/books", tags=["Bibliothèque"])
+
+def _require_book_access(db: Session, book_id: int, current_user: Optional[User]) -> Book:
+    book = db.query(Book).filter(Book.id == book_id).first()
+    if book is None or (not book.is_public and (current_user is None or current_user.id != book.user_id)):
+        raise HTTPException(status_code=404, detail="Livre non trouvé")
+    return book
 
 # ============================================================
 #  UPLOAD DE FICHIERS
@@ -100,8 +107,10 @@ def get_books(
 def get_book(
     book_id: int,
     db: Session = Depends(get_db),
+    current_user: Optional[User] = Depends(get_current_active_user_optional),
 ):
     """Récupère un livre par son ID"""
+    _require_book_access(db, book_id, current_user)
     repo = BookRepository(db)
     book = repo.get_book_by_id(book_id)
     if not book:
