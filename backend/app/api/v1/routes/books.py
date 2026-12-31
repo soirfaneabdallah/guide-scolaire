@@ -169,9 +169,10 @@ def delete_book(
 def toggle_like(
     book_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),  # ✅ Requis
+    current_user: User = Depends(get_current_active_user),
 ):
     """Ajoute ou retire un like (nécessite authentification)"""
+    _require_book_access(db, book_id, current_user)
     repo = BookRepository(db)
     return repo.toggle_like(book_id, current_user.id)
 
@@ -179,9 +180,10 @@ def toggle_like(
 def get_user_like(
     book_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),  # ✅ Requis
+    current_user: User = Depends(get_current_active_user),
 ):
     """Vérifie si l'utilisateur a liké le livre (nécessite authentification)"""
+    _require_book_access(db, book_id, current_user)
     repo = BookRepository(db)
     return repo.get_user_like(book_id, current_user.id)
 
@@ -193,9 +195,10 @@ def get_user_like(
 def get_comments(
     book_id: int,
     db: Session = Depends(get_db),
-    # ✅ Retirer la dépendance optionnelle (public)
+    current_user: Optional[User] = Depends(get_current_active_user_optional),
 ):
     """Récupère les commentaires d'un livre (public)"""
+    _require_book_access(db, book_id, current_user)
     repo = BookRepository(db)
     comments = repo.get_comments_for_book(book_id)
     return comments
@@ -210,8 +213,9 @@ def create_comment(
     current_user: User = Depends(get_current_active_user),
 ):
     """Ajoute un commentaire à un livre"""
+    _require_book_access(db, book_id, current_user)
     repo = BookRepository(db)
-    
+
     try:
         result = repo.create_comment(
             book_id=book_id,
