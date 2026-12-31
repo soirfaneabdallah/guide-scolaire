@@ -809,6 +809,8 @@ async def get_chapters_by_subject(
             subject_id=subject_id,
             level=effective_level,
             chapter=chapter.name,
+            user_id=current_user.id,
+            include_unvalidated=str(current_user.role or "").lower() == "admin",
         )
         completed_count = repo.count_completed_in_chapter(
             user_id=current_user.id,
