@@ -1,9 +1,7 @@
 // frontend/lib/features/profile/presentation/screens/profile_edit_screen.dart
 
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:dio/dio.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/config/environment.dart';
@@ -29,7 +27,6 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
   final _bioController = TextEditingController();
   
   // État
-  File? _selectedAvatar;
   String? _currentAvatarUrl;
   bool _isLoading = false;
   bool _isAvatarUploading = false;
@@ -59,8 +56,8 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
       _firstNameController.text = user.firstName ?? '';
       _lastNameController.text = user.lastName ?? '';
       _levelController.text = user.level ?? '';
-      _schoolController.text = user.school ?? '';
-      _phoneController.text = user.phoneNumber ?? '';
+      _schoolController.text = user.school;
+      _phoneController.text = user.phoneNumber;
       _bioController.text = user.bio ?? '';
       
       // ✅ Construire l'URL complète de l'avatar
@@ -130,7 +127,6 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
                       _currentAvatarUrl = _buildFullUrl(url);
                     } else {
                       _currentAvatarUrl = null;
-                      _selectedAvatar = null;
                     }
                   });
                 },
