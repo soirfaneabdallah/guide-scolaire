@@ -83,7 +83,7 @@ class HomeFooter extends StatelessWidget {
                     hintText: 'Votre email',
                     hintStyle: const TextStyle(color: Colors.white54),
                     filled: true,
-                    fillColor: Colors.white.withOpacity(0.1),
+                    fillColor: Colors.white.withValues(alpha: 0.1),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(10),
                       borderSide: BorderSide.none,
@@ -223,7 +223,7 @@ class HomeFooter extends StatelessWidget {
           minimumSize: const Size(0, 0),
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           foregroundColor: Colors.white70,
-          overlayColor: Colors.white.withOpacity(0.1),
+          overlayColor: Colors.white.withValues(alpha: 0.1),
         ),
         child: Text(
           text,
@@ -240,7 +240,7 @@ class HomeFooter extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         border: Border.all(
-          color: Colors.white.withOpacity(0.2),
+          color: Colors.white.withValues(alpha: 0.2),
           width: 1,
         ),
         borderRadius: BorderRadius.circular(20),
@@ -253,7 +253,7 @@ class HomeFooter extends StatelessWidget {
             vertical: 8,
           ),
           foregroundColor: Colors.white70,
-          overlayColor: Colors.white.withOpacity(0.1),
+          overlayColor: Colors.white.withValues(alpha: 0.1),
         ),
         child: Text(
           text,
@@ -374,10 +374,10 @@ class HomeFooter extends StatelessWidget {
         width: 40,
         height: 40,
         decoration: BoxDecoration(
-          color: Colors.white.withOpacity(0.1),
+          color: Colors.white.withValues(alpha: 0.1),
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
-            color: Colors.white.withOpacity(0.2),
+            color: Colors.white.withValues(alpha: 0.2),
             width: 1,
           ),
         ),
