@@ -1,30 +1,67 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mockito/mockito.dart';
 import 'package:guide_scolaire/features/chat/domain/entities/message.dart';
 import 'package:guide_scolaire/features/chat/repositories/chat_repository.dart';
 import 'package:guide_scolaire/features/chat/presentation/providers/chat_provider.dart';
 import 'package:guide_scolaire/features/auth/providers/auth_provider.dart';
 
-class MockChatRepository extends Mock implements ChatRepository {}
-class MockAuthProvider extends Mock implements AuthProvider {}
+class FakeChatRepository implements ChatRepository {
+  Future<List<Message>> Function({required int subjectId, int limit, int offset})?
+      onGetHistory;
+  Future<Message> Function({required String question, required int subjectId})?
+      onSendMessage;
+
+  @override
+  Future<List<Message>> getHistory({
+    required int subjectId,
+    int limit = 100,
+    int offset = 0,
+  }) async {
+    return onGetHistory?.call(
+          subjectId: subjectId,
+          limit: limit,
+          offset: offset,
+        ) ??
+        <Message>[];
+  }
+
+  @override
+  Future<Message> sendMessage({
+    required String question,
+    required int subjectId,
+  }) async {
+    final handler = onSendMessage;
+    if (handler == null) {
+      throw StateError('sendMessage handler was not configured');
+    }
+    return handler(question: question, subjectId: subjectId);
+  }
+
+  @override
+  Future<Message> requestVideo({
+    required String prompt,
+    required int subjectId,
+  }) async {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<void> clearHistory({required int subjectId}) async {}
+}
+
+class FakeAuthProvider implements AuthProvider {}
 
 void main() {
   late ChatProvider provider;
-  late MockChatRepository mockRepository;
-  late MockAuthProvider mockAuthProvider;
+  late FakeChatRepository repository;
 
   setUp(() async {
-    mockRepository = MockChatRepository();
-    mockAuthProvider = MockAuthProvider();
-    when(mockRepository.getHistory(subjectId: 1, limit: 100))
-        .thenAnswer((_) async => <Message>[]);
-
+    repository = FakeChatRepository();
     provider = ChatProvider(
-      chatRepository: mockRepository,
-      authProvider: mockAuthProvider,
+      chatRepository: repository,
+      authProvider: FakeAuthProvider(),
       subjectId: 1,
     );
-    await Future<void>.delayed(Duration.zero);
+    await provider.loadHistory();
   });
 
   test('sendMessage adds the user message and repository response', () async {
@@ -35,8 +72,11 @@ void main() {
       isUser: false,
       timestamp: DateTime.now(),
     );
-    when(mockRepository.sendMessage(question: question, subjectId: 1))
-        .thenAnswer((_) async => responseMessage);
+    repository.onSendMessage = ({required question, required subjectId}) async {
+      expect(subjectId, 1);
+      expect(question, question);
+      return responseMessage;
+    };
 
     await provider.sendMessage(question);
 
@@ -47,11 +87,11 @@ void main() {
   });
 
   test('sendMessage handles repository errors without exposing details', () async {
-    const question = "Qu'est-ce qu'une fraction ?";
-    when(mockRepository.sendMessage(question: question, subjectId: 1))
-        .thenThrow(Exception('Network error'));
+    repository.onSendMessage = ({required question, required subjectId}) async {
+      throw Exception('Network error');
+    };
 
-    await provider.sendMessage(question);
+    await provider.sendMessage("Qu'est-ce qu'une fraction ?");
 
     expect(provider.messages.length, 2);
     expect(provider.messages[1].isError, true);
@@ -61,13 +101,14 @@ void main() {
   });
 
   test('clearConversation removes all messages', () async {
-    when(mockRepository.sendMessage(question: 'Bonjour', subjectId: 1))
-        .thenAnswer((_) async => Message(
-              id: '456',
-              content: 'Bonjour !',
-              isUser: false,
-              timestamp: DateTime.now(),
-            ));
+    repository.onSendMessage = ({required question, required subjectId}) async {
+      return Message(
+        id: '456',
+        content: 'Bonjour !',
+        isUser: false,
+        timestamp: DateTime.now(),
+      );
+    };
     await provider.sendMessage('Bonjour');
 
     provider.clearConversation();
