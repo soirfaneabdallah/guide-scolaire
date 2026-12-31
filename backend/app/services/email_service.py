@@ -1,6 +1,7 @@
 # backend/app/services/email_service.py
 
 import logging
+from html import escape
 import smtplib
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
@@ -49,12 +50,13 @@ class EmailService:
 
         subject = "Réinitialisation de ton mot de passe E-learningAI"
 
+        safe_user_name = escape(user_name)
         html_content = f"""
         <!DOCTYPE html>
         <html>
         <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
             <div style="max-width: 600px; margin: 0 auto; padding: 20px;">
-                <h1 style="color: #4F46E5;">Bonjour {user_name},</h1>
+                <h1 style="color: #4F46E5;">Bonjour {safe_user_name},</h1>
 
                 <p>Tu as demandé à réinitialiser ton mot de passe sur <strong>E-learningAI</strong>.</p>
 
