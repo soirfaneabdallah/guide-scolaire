@@ -170,6 +170,8 @@ REPONDS AVEC UN JSON UNIQUEMENT."""
 
             if action not in {"rag", "tool", "finish"}:
                 raise ValueError(f"Action d'agent non autorisée: {action!r}")
+            if action == "finish" and not str(final_answer or "").strip():
+                raise ValueError("Une réponse finale est obligatoire pour terminer.")
             if action == "rag" and not str(decision_data.get("query", "")).strip():
                 raise ValueError("Une requête est obligatoire pour l'action RAG.")
             if action == "tool":
@@ -201,7 +203,8 @@ REPONDS AVEC UN JSON UNIQUEMENT."""
                 "completion_reason": decision_data.get('reason'),
                 "step_history": step_history,
                 "iterations": iterations,
-                "status": "deciding"
+                "is_complete": action == "finish",
+                "status": "completed" if action == "finish" else "deciding"
             }
             
         except Exception as e:
