@@ -340,7 +340,7 @@ class _CreateBookDialogState extends State<CreateBookDialog>
     required bool isDark,
   }) {
     return DropdownButtonFormField(
-      value: value,
+      initialValue: value,
       decoration: InputDecoration(
         labelText: label,
         labelStyle: TextStyle(
@@ -529,7 +529,7 @@ class _CreateBookDialogState extends State<CreateBookDialog>
             onChanged: (value) {
               setState(() => _isPublic = value);
             },
-            activeColor: AppColors.primary,
+            activeThumbColor: AppColors.primary,
             activeTrackColor: AppColors.primary.withValues(alpha: 0.3),
           ),
         ],
