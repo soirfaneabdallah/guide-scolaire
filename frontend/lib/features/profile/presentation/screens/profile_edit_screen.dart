@@ -336,6 +336,14 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
     required bool isDark,
     bool enabled = true,
   }) {
+    // Dédupliquer les options et conserver une ancienne valeur de profil
+    // (par exemple « Collège ») même si elle n'est plus dans la liste standard.
+    final normalizedValue = value.trim();
+    final uniqueItems = <String>{
+      ...items.map((item) => item.trim()).where((item) => item.isNotEmpty),
+      if (normalizedValue.isNotEmpty) normalizedValue,
+    }.toList();
+
     return Container(
       decoration: BoxDecoration(
         color: isDark ? AppColors.darkBackground : AppColors.background,
@@ -345,7 +353,7 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
         ),
       ),
       child: DropdownButtonFormField<String>(
-        initialValue: value.isNotEmpty ? value : null,
+        initialValue: uniqueItems.contains(normalizedValue) ? normalizedValue : null,
         decoration: InputDecoration(
           labelText: label,
           prefixIcon: Icon(icon, color: AppColors.textSecondary),
@@ -361,7 +369,7 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
           color: isDark ? AppColors.textWhite : AppColors.textPrimary,
           fontSize: 15,
         ),
-        items: items.map((item) {
+        items: uniqueItems.map((item) {
           return DropdownMenuItem<String>(
             value: item,
             child: Text(item),
