@@ -34,8 +34,8 @@ async def upload_file(
     current_user: User = Depends(get_current_active_user),
 ):
     """Upload sécurisé d’un PDF ou d’une image de couverture."""
-    import uuid
-
+    if type == "cover":
+        type = "image"
     if type not in {"pdf", "image"}:
         raise HTTPException(status_code=400, detail="Type de fichier invalide.")
 
