@@ -102,7 +102,6 @@ class VideoGenerationProvider extends ChangeNotifier {
   int _generationProgress = 0;
   String _generationStatus = '';
   final List<GenerationLog> _logs = [];
-  DateTime? _generationStartTime;
   Timer? _pollingTimer;
   Timer? _elapsedTimer;
   int _elapsedSeconds = 0;
