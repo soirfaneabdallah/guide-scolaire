@@ -53,11 +53,11 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
     final user = auth.user;
     
     if (user != null) {
-      _firstNameController.text = user.firstName ?? '';
-      _lastNameController.text = user.lastName ?? '';
+      _firstNameController.text = user.firstName;
+      _lastNameController.text = user.lastName;
       _levelController.text = user.level ?? '';
-      _schoolController.text = user.school;
-      _phoneController.text = user.phoneNumber;
+      _schoolController.text = user.school ?? '';
+      _phoneController.text = user.phoneNumber ?? '';
       _bioController.text = user.bio ?? '';
       
       // ✅ Construire l'URL complète de l'avatar
