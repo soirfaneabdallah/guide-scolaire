@@ -1,7 +1,6 @@
 // frontend/lib/features/videos/presentation/widgets/video_thumbnail.dart
 
 import 'package:flutter/material.dart';
-import '../../../../core/constants/app_colors.dart';
 
 class VideoThumbnail extends StatelessWidget {
   const VideoThumbnail({
