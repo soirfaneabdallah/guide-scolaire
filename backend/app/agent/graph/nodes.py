@@ -184,49 +184,18 @@ REPONDS AVEC UN JSON UNIQUEMENT."""
             }
     
     async def rag_node(self, state: AgentGraphState) -> Dict[str, Any]:
+        """Fail closed until a real, source-backed retriever is configured.
+
+        Synthetic placeholder passages must never be represented as retrieved
+        educational knowledge.
         """
-        Noeud RAG - recherche de documents.
-        """
-        query = state.get('current_query', state.get('objective', ''))
-        logger.info(f"📚 RAG: {query[:50]}...")
-        
-        try:
-            # ✅ Appel au service IA pour la recherche RAG
-            # Pour l'instant, simulation en attendant l'implémentation complète
-            results = [
-                {
-                    "content": f"Information sur '{query}': Ce concept est fondamental en {state.get('subject', 'mathematiques')}.",
-                    "source": "base_connaissances",
-                    "subject": state.get('subject', 'general'),
-                    "level": state.get('level', '3eme'),
-                    "score": 0.95
-                },
-                {
-                    "content": f"Exemple d'application de '{query}' dans la vie quotidienne.",
-                    "source": "exemples",
-                    "subject": state.get('subject', 'general'),
-                    "score": 0.82
-                }
-            ]
-            
-            knowledge = state.get('accumulated_knowledge', [])
-            for r in results:
-                knowledge.append(f"📚 {r['content'][:100]}...")
-            
-            return {
-                "rag_results": results,
-                "accumulated_knowledge": knowledge,
-                "status": "observing"
-            }
-            
-        except Exception as e:
-            logger.error(f"❌ Erreur RAG: {str(e)}")
-            return {
-                "rag_results": [],
-                "status": "observing",
-                "error": str(e)
-            }
-    
+        logger.warning("RAG demandé mais aucun retriever réel n'est configuré")
+        return {
+            "rag_results": [],
+            "status": "failed",
+            "error": "retriever_not_configured",
+        }
+
     async def tool_node(self, state: AgentGraphState) -> Dict[str, Any]:
         """
         Noeud d'execution d'outil.
