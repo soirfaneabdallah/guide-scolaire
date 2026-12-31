@@ -345,7 +345,7 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
         ),
       ),
       child: DropdownButtonFormField<String>(
-        value: value.isNotEmpty ? value : null,
+        initialValue: value.isNotEmpty ? value : null,
         decoration: InputDecoration(
           labelText: label,
           prefixIcon: Icon(icon, color: AppColors.textSecondary),
