@@ -14,6 +14,7 @@ from fastapi import (
 )
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
+from sqlalchemy import or_
 from typing import Optional, List
 from datetime import datetime
 import logging
@@ -419,7 +420,7 @@ async def get_in_progress_videos(
         video = db.query(VideoScript).filter(
             VideoScript.id == prog.script_id
         ).first()
-        if video:
+        if video and (video.is_validated or video.created_by == current_user.id or str(current_user.role or "").lower() == "admin"):
             video_dict = video.to_dict()
             video_dict["user_progress"] = prog.to_dict()
             videos.append(VideoScriptResponse(**video_dict))
@@ -446,8 +447,12 @@ async def get_recommended_videos(
     """Récupère les vidéos recommandées."""
     level = current_user.level or "3ème"
 
+    visibility = or_(VideoScript.is_validated.is_(True), VideoScript.created_by == current_user.id)
+    if str(current_user.role or "").lower() == "admin":
+        visibility = True
     videos = db.query(VideoScript).filter(
         VideoScript.level == level,
+        visibility,
     ).order_by(
         VideoScript.rating_average.desc(),
         VideoScript.views_count.desc(),
@@ -473,7 +478,10 @@ async def get_popular_videos(
     db: Session = Depends(get_db),
 ):
     """Récupère les vidéos les plus populaires."""
-    videos = db.query(VideoScript).order_by(
+    visibility = or_(VideoScript.is_validated.is_(True), VideoScript.created_by == current_user.id)
+    if str(current_user.role or "").lower() == "admin":
+        visibility = True
+    videos = db.query(VideoScript).filter(visibility).order_by(
         VideoScript.views_count.desc(),
         VideoScript.rating_average.desc(),
     ).limit(limit).all()
@@ -758,6 +766,8 @@ async def get_videos_by_subject(
         chapter=chapter,
         page=page,
         page_size=page_size,
+        user_id=current_user.id,
+        include_unvalidated=str(current_user.role or "").lower() == "admin",
     )
 
     videos_with_progress = []
@@ -952,13 +962,14 @@ async def get_video_suggestions(
     db: Session = Depends(get_db),
 ):
     """Retourne des suggestions."""
-    video = db.query(VideoScript).filter(VideoScript.id == script_id).first()
-    if not video:
-        raise HTTPException(404, detail="Vidéo non trouvée")
-
+    video = _require_video_access(db, script_id, current_user)
+    visibility = or_(VideoScript.is_validated.is_(True), VideoScript.created_by == current_user.id)
+    if str(current_user.role or "").lower() == "admin":
+        visibility = True
     candidates = db.query(VideoScript).filter(
         VideoScript.id != script_id,
         VideoScript.level == video.level,
+        visibility,
     ).all()
 
     viewed_ids = {
