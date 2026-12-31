@@ -3,7 +3,7 @@
 # DESCRIPTION: Endpoints API pour l'agent
 # ============================================================
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, Query
 from pydantic import BaseModel, Field
 from typing import Optional, List, Dict, Any
 import logging
@@ -108,10 +108,10 @@ async def execute_agent(
         )
         
     except Exception as e:
-        logger.error(f"❌ Erreur agent: {str(e)}")
+        logger.exception("Agent execution failed for user id=%s", current_user.id)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=str(e)
+            detail="Le service pédagogique a rencontré une erreur. Réessayez plus tard."
         )
 
 
@@ -186,7 +186,7 @@ async def cancel_session(
 @router.get("/history", response_model=List[AgentHistoryResponse])
 async def get_agent_history(
     current_user: User = Depends(get_current_active_user),
-    limit: int = 10,
+    limit: int = Query(10, ge=1, le=50),
 ):
     """
     Récupère l'historique des exécutions de l'agent.
@@ -209,7 +209,7 @@ async def get_agent_history(
 
 
 @router.get("/status")
-async def get_agent_status():
+async def get_agent_status(current_user: User = Depends(get_current_active_user)):
     """
     Vérifie le statut de l'agent.
     """
