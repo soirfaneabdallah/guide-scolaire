@@ -316,7 +316,6 @@ class VideoGenerationProvider extends ChangeNotifier {
     _generationStatus = 'Lancement...';
     _logs.clear();
     _elapsedSeconds = 0;
-    _generationStartTime = DateTime.now();
 
     _addLog('Lancement de la génération', LogLevel.info);
     notifyListeners();
@@ -536,7 +535,6 @@ class VideoGenerationProvider extends ChangeNotifier {
     _generationStatus = '';
     _logs.clear();
     _elapsedSeconds = 0;
-    _generationStartTime = null;
     notifyListeners();
   }
 
