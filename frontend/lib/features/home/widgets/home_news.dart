@@ -1,126 +1,60 @@
-// frontend/lib/features/home/widgets/home_news.dart
-
 import 'package:flutter/material.dart';
 import '../../../core/constants/app_colors.dart';
 
 class HomeNews extends StatelessWidget {
   const HomeNews({super.key});
 
-  final List<Map<String, String>> news = const [
-    {
-      'date': '28/07/2026',
-      'title': 'Nouveau programme de Maths disponible',
-      'description': 'Le programme de Terminale C a été mis à jour avec des exercices inédits.',
-    },
-    {
-      'date': '25/07/2026',
-      'title': 'Stage de perfectionnement à Moroni',
-      'description': 'Du 10 au 20 août, un stage de maths et de français aura lieu au lycée de Bambao.',
-    },
-    {
-      'date': '22/07/2026',
-      'title': 'Guide Scolaire fête ses 200 utilisateurs',
-      'description': 'Déjà 200 élèves utilisent l\'application ! Merci pour votre confiance.',
-    },
+  static const news = [
+    ('28/07/2026', 'Nouveau programme de mathématiques', 'Le programme de Terminale C a été mis à jour avec de nouveaux exercices.'),
+    ('25/07/2026', 'Apprendre ensemble à Moroni', 'Des ressources pour accompagner les révisions et le travail personnel.'),
+    ('22/07/2026', 'E-learningAI évolue', 'De nouvelles fonctionnalités pédagogiques sont progressivement intégrées.'),
   ];
 
   @override
   Widget build(BuildContext context) {
-    final isMobile = MediaQuery.of(context).size.width < 600;
-
+    final theme = Theme.of(context);
+    final mobile = MediaQuery.sizeOf(context).width < 600;
     return Container(
       width: double.infinity,
-      padding: EdgeInsets.symmetric(
-        horizontal: isMobile ? 16 : 40,
-        vertical: 60,
-      ),
-      color: Colors.white,
-      child: Column(
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(Icons.newspaper, color: AppColors.primary, size: 28),
-              const SizedBox(width: 12),
-              const Text(
-                'Actualités',
-                style: TextStyle(
-                  fontSize: 28,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.textPrimary,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Restez informé des dernières nouveautés du monde éducatif aux Comores',
-            style: TextStyle(
-              fontSize: 16,
-              color: AppColors.textSecondary,
-            ),
-          ),
-          const SizedBox(height: 40),
-          if (isMobile)
-            Column(
-              children: news.map((n) => _NewsCard(news: n)).toList(),
-            )
-          else
-            Row(
-              children: news
-                  .map((n) => Expanded(child: _NewsCard(news: n)))
-                  .toList(),
-            ),
-        ],
-      ),
+      color: theme.colorScheme.surfaceContainerLowest,
+      padding: EdgeInsets.symmetric(horizontal: mobile ? 20 : 48, vertical: 64),
+      child: Column(children: [
+        Icon(Icons.newspaper_outlined, color: AppColors.primary, size: 30),
+        const SizedBox(height: 12),
+        Text('Actualités', style: theme.textTheme.headlineMedium?.copyWith(fontSize: 30)),
+        const SizedBox(height: 8),
+        Text('Les nouveautés et informations de la plateforme',
+          textAlign: TextAlign.center, style: theme.textTheme.bodyLarge),
+        const SizedBox(height: 32),
+        if (mobile)
+          const Column(children: [for (final item in news) _NewsCard(item: item)])
+        else
+          const Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            for (final item in news) Expanded(child: _NewsCard(item: item)),
+          ]),
+      ]),
     );
   }
 }
 
 class _NewsCard extends StatelessWidget {
-  const _NewsCard({required this.news});
-
-  final Map<String, String> news;
+  const _NewsCard({required this.item});
+  final (String, String, String) item;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    final theme = Theme.of(context);
+    return Card(
       margin: const EdgeInsets.all(8),
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: AppColors.background,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.divider),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            news['date']!,
-            style: TextStyle(
-              fontSize: 12,
-              color: AppColors.textLight,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
+      child: Padding(
+        padding: const EdgeInsets.all(22),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(item.$1, style: theme.textTheme.labelMedium?.copyWith(color: AppColors.primary)),
+          const SizedBox(height: 12),
+          Text(item.$2, style: theme.textTheme.titleMedium),
           const SizedBox(height: 8),
-          Text(
-            news['title']!,
-            style: const TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
-              color: AppColors.textPrimary,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            news['description']!,
-            style: TextStyle(
-              fontSize: 14,
-              color: AppColors.textSecondary,
-            ),
-          ),
-        ],
+          Text(item.$3, style: theme.textTheme.bodyMedium),
+        ]),
       ),
     );
   }
