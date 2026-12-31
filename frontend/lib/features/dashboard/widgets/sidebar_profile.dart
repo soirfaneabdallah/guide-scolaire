@@ -66,7 +66,7 @@ class _SidebarProfileState extends State<SidebarProfile> {
                   gradient: AppColors.primaryGradient,
                   boxShadow: [
                     BoxShadow(
-                      color: AppColors.primary.withOpacity(0.3),
+                      color: AppColors.primary.withValues(alpha: 0.3),
                       blurRadius: 8,
                       offset: const Offset(0, 2),
                     ),
@@ -134,15 +134,15 @@ class _SidebarProfileState extends State<SidebarProfile> {
             decoration: BoxDecoration(
               color: _isHovered
                   ? (isDark
-                      ? Colors.white.withOpacity(0.05)
-                      : Colors.black.withOpacity(0.03))
+                      ? Colors.white.withValues(alpha: 0.05)
+                      : Colors.black.withValues(alpha: 0.03))
                   : Colors.transparent,
               borderRadius: BorderRadius.circular(12),
               border: _isHovered
                   ? Border.all(
                       color: isDark
-                          ? Colors.white.withOpacity(0.08)
-                          : Colors.black.withOpacity(0.06),
+                          ? Colors.white.withValues(alpha: 0.08)
+                          : Colors.black.withValues(alpha: 0.06),
                       width: 1,
                     )
                   : null,
@@ -158,7 +158,7 @@ class _SidebarProfileState extends State<SidebarProfile> {
                     gradient: avatarUrl == null ? AppColors.primaryGradient : null,
                     boxShadow: [
                       BoxShadow(
-                        color: AppColors.primary.withOpacity(0.3),
+                        color: AppColors.primary.withValues(alpha: 0.3),
                         blurRadius: 8,
                         offset: const Offset(0, 2),
                       ),
@@ -297,7 +297,7 @@ class _SidebarProfileState extends State<SidebarProfile> {
                             gradient: avatarUrl == null ? AppColors.primaryGradient : null,
                             boxShadow: [
                               BoxShadow(
-                                color: AppColors.primary.withOpacity(0.3),
+                                color: AppColors.primary.withValues(alpha: 0.3),
                                 blurRadius: 12,
                                 offset: const Offset(0, 4),
                               ),
@@ -355,7 +355,7 @@ class _SidebarProfileState extends State<SidebarProfile> {
                                   vertical: 3,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: AppColors.primary.withOpacity(0.1),
+                                  color: AppColors.primary.withValues(alpha: 0.1),
                                   borderRadius: BorderRadius.circular(6),
                                 ),
                                 child: Text(
@@ -440,8 +440,8 @@ class _SidebarProfileState extends State<SidebarProfile> {
         padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
           color: isDestructive
-              ? AppColors.error.withOpacity(0.1)
-              : AppColors.primary.withOpacity(0.08),
+              ? AppColors.error.withValues(alpha: 0.1)
+              : AppColors.primary.withValues(alpha: 0.08),
           borderRadius: BorderRadius.circular(10),
         ),
         child: Icon(
@@ -494,7 +494,7 @@ class _SidebarProfileState extends State<SidebarProfile> {
               width: 44,
               height: 44,
               decoration: BoxDecoration(
-                color: AppColors.error.withOpacity(0.1),
+                color: AppColors.error.withValues(alpha: 0.1),
                 shape: BoxShape.circle,
               ),
               child: const Center(
