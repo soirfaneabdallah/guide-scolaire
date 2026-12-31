@@ -9,6 +9,7 @@ from ....core.database import get_db
 from ....core.dependencies import get_current_active_user, get_current_active_user_optional
 from ....models.user import User
 from ....models.book import Book
+from ....models.book_comment import BookComment
 from ....repositories.book_repository import BookRepository
 from ..schemas.book_schemas import (
     BookCreate,
@@ -268,6 +269,10 @@ def toggle_comment_like(
     current_user: User = Depends(get_current_active_user),
 ):
     """Ajoute ou retire un like sur un commentaire"""
+    comment = db.query(BookComment).filter(BookComment.id == comment_id).first()
+    if comment is None:
+        raise HTTPException(status_code=404, detail="Commentaire non trouvé")
+    _require_book_access(db, comment.book_id, current_user)
     repo = BookRepository(db)
     return repo.toggle_comment_like(comment_id, current_user.id)
 
