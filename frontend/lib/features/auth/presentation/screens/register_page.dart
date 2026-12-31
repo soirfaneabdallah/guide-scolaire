@@ -713,7 +713,7 @@ class _RegisterPageState extends State<RegisterPage>
     final textColor = isDark ? Colors.white : const Color(0xFF111827);
 
     return DropdownButtonFormField<String>(
-      value: _selectedLevel,
+      initialValue: _selectedLevel,
       isExpanded: true,
       dropdownColor: isDark ? const Color(0xFF1A1A1A) : Colors.white,
       icon: Icon(
