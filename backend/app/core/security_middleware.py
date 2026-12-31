@@ -15,6 +15,10 @@ class SecurityHeadersAndRateLimitMiddleware(BaseHTTPMiddleware):
             "/api/v1/auth/forgot-password": (3, 3600),
             "/api/v1/auth/reset-password": (8, 3600),
             "/api/v1/agent/execute": (5, 60),
+            "/api/v1/chat/ask": (10, 60),
+            "/api/v1/chat/detect-agent": (20, 60),
+            "/api/v1/videos/generate": (5, 60),
+            "/api/v1/videos/analyze-topic": (10, 60),
             "/api/v1/books/upload": (12, 3600),
             "/api/v1/auth/me/avatar": (8, 3600),
         }
@@ -43,7 +47,7 @@ class SecurityHeadersAndRateLimitMiddleware(BaseHTTPMiddleware):
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
-        if request.url.path.startswith("/api/v1/auth/"):
+        if request.url.path.startswith(("/api/v1/auth/", "/api/v1/chat/", "/api/v1/agent/")):
             response.headers["Cache-Control"] = "no-store"
             response.headers["Pragma"] = "no-cache"
         if request.url.scheme == "https":
