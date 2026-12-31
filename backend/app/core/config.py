@@ -7,7 +7,7 @@ class Settings(BaseSettings):
     IA_SERVICE_URL: str = "http://localhost:8002"
     SECRET_KEY: str = "DEV_ONLY_CHANGE_ME_WITH_A_RANDOM_SECRET"
     ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 480
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
     BASE_URL: str = "http://localhost:8000"
     APP_NAME: str = "E-learningAI"
