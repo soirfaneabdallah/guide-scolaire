@@ -6,7 +6,6 @@ import 'package:provider/provider.dart';
 import 'package:flutter/gestures.dart';
 import '../../../../core/routing/app_routes.dart';
 import '../../../../core/constants/app_colors.dart';
-import '../../../../core/routing/app_routes.dart';
 import '../../providers/auth_provider.dart';
 
 class RegisterPage extends StatefulWidget {
