@@ -18,6 +18,7 @@ Set `ENVIRONMENT=production`, `DEBUG=false`, a randomly generated `SECRET_KEY` w
 - Restrict admin/teacher account provisioning to a trusted administrative workflow. Public registration creates student accounts only.
 - Configure encrypted, tested database backups and a documented restore procedure.
 - Monitor authentication failures, 429 responses, server errors, dependency alerts, and storage usage without logging passwords, access tokens, refresh tokens, or reset links.
+- `meteorjson` is a temporary security-maintained replacement for `orjson`; plan a durable JSON-library strategy before its stated maintenance window ends on 31 May 2027.
 
 ## Known security boundaries
 
