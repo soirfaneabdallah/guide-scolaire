@@ -143,93 +143,79 @@ async def update_avatar(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
-    """
-    Met à jour la photo de profil de l'utilisateur
-    
-    - Accepte les formats: jpg, jpeg, png, gif, webp
-    - Taille max: 5MB
-    - L'image est redimensionnée automatiquement
-    """
-    # ✅ Vérifier le type de fichier
-    allowed_extensions = ['jpg', 'jpeg', 'png', 'gif', 'webp']
-    file_extension = file.filename.split('.')[-1].lower()
-    
-    if file_extension not in allowed_extensions:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Format non supporté. Utilisez: {', '.join(allowed_extensions)}"
-        )
-    
-    # ✅ Vérifier la taille du fichier (max 5MB)
-    file.file.seek(0, 2)
-    file_size = file.file.tell()
-    file.file.seek(0)
-    
-    if file_size > 5 * 1024 * 1024:  # 5MB
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="L'image ne doit pas dépasser 5MB"
-        )
-    
-    # ✅ Créer le dossier d'avatars
-    avatar_dir = "uploads/avatars"
+    """Enregistre un avatar après contrôle de taille et de signature binaire."""
+    import uuid
+
+    data = await file.read(5 * 1024 * 1024 + 1)
+    await file.close()
+    if not data:
+        raise HTTPException(status_code=400, detail="Fichier vide.")
+    if len(data) > 5 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="L'image ne doit pas dépasser 5 Mo.")
+
+    if data.startswith(bytes([255, 216, 255])):
+        extension = ".jpg"
+    elif data.startswith(bytes([137, 80, 78, 71, 13, 10, 26, 10])):
+        extension = ".png"
+    elif data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+        extension = ".webp"
+    else:
+        raise HTTPException(status_code=400, detail="Format d'image non autorisé.")
+
+    avatar_dir = os.path.realpath(os.path.join("uploads", "avatars"))
     os.makedirs(avatar_dir, exist_ok=True)
-    
-    # ✅ Générer un nom unique
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    filename = f"avatar_{current_user.id}_{timestamp}.{file_extension}"
+    filename = uuid.uuid4().hex + extension
     filepath = os.path.join(avatar_dir, filename)
-    
-    # ✅ Sauvegarder le fichier
     try:
-        with open(filepath, "wb") as buffer:
-            shutil.copyfileobj(file.file, buffer)
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Erreur lors de la sauvegarde: {str(e)}"
-        )
-    
-    # ✅ Supprimer l'ancien avatar s'il existe
-    if current_user.avatar_url:
-        old_avatar_path = current_user.avatar_url.lstrip('/')
-        if os.path.exists(old_avatar_path):
+        with open(filepath, "xb") as destination:
+            destination.write(data)
+    except OSError:
+        raise HTTPException(status_code=500, detail="Impossible d'enregistrer l'avatar.")
+
+    old_url = current_user.avatar_url or ""
+    current_user.avatar_url = "/uploads/avatars/" + filename
+    try:
+        db.commit()
+        db.refresh(current_user)
+    except Exception:
+        db.rollback()
+        try:
+            os.remove(filepath)
+        except OSError:
+            pass
+        raise HTTPException(status_code=500, detail="Impossible de mettre à jour le profil.")
+
+    if old_url.startswith("/uploads/avatars/"):
+        old_name = os.path.basename(old_url)
+        old_path = os.path.realpath(os.path.join(avatar_dir, old_name))
+        if os.path.dirname(old_path) == avatar_dir and old_path != filepath:
             try:
-                os.remove(old_avatar_path)
-            except Exception:
-                pass  # Ignorer les erreurs de suppression
-    
-    # ✅ Mettre à jour l'utilisateur
-    avatar_url = f"/uploads/avatars/{filename}"
-    current_user.avatar_url = avatar_url
-    db.commit()
-    db.refresh(current_user)
-    
-    return {
-        "avatar_url": avatar_url,
-        "message": "Photo de profil mise à jour avec succès"
-    }
+                os.remove(old_path)
+            except OSError:
+                pass
+
+    return {"avatar_url": current_user.avatar_url, "message": "Photo de profil mise à jour avec succès"}
+
 
 @router.delete("/me/avatar", status_code=status.HTTP_204_NO_CONTENT)
 def delete_avatar(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
-    """Supprime la photo de profil de l'utilisateur"""
-    if current_user.avatar_url:
-        # ✅ Supprimer le fichier
-        avatar_path = current_user.avatar_url.lstrip('/')
-        if os.path.exists(avatar_path):
+    """Supprime uniquement un avatar situé dans le dossier prévu à cet effet."""
+    avatar_url = current_user.avatar_url or ""
+    if avatar_url.startswith("/uploads/avatars/"):
+        avatar_dir = os.path.realpath(os.path.join("uploads", "avatars"))
+        avatar_path = os.path.realpath(os.path.join(avatar_dir, os.path.basename(avatar_url)))
+        if os.path.dirname(avatar_path) == avatar_dir:
             try:
                 os.remove(avatar_path)
-            except Exception:
-                pass  # Ignorer les erreurs de suppression
-        
-        # ✅ Supprimer l'URL de la base de données
-        current_user.avatar_url = None
-        db.commit()
-        db.refresh(current_user)
-    
+            except FileNotFoundError:
+                pass
+            except OSError:
+                logger.warning("Unable to remove avatar file")
+    current_user.avatar_url = None
+    db.commit()
     return None
 
 # ============================================================
