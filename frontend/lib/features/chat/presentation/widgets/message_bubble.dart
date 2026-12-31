@@ -45,7 +45,7 @@ class MessageBubble extends StatelessWidget {
             ),
             decoration: BoxDecoration(
               color: isError
-                  ? AppColors.error.withOpacity(0.08)
+                  ? AppColors.error.withValues(alpha: 0.08)
                   : isUser
                       ? (isDark ? Colors.white : AppColors.textPrimary)
                       : (isDark ? AppColors.surfaceDark : Colors.white),
@@ -69,7 +69,7 @@ class MessageBubble extends StatelessWidget {
                   : null,
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withOpacity(0.03),
+                  color: Colors.black.withValues(alpha: 0.03),
                   blurRadius: 6,
                   offset: const Offset(0, 2),
                 ),
@@ -211,7 +211,7 @@ class MessageBubble extends StatelessWidget {
           fontStyle: FontStyle.italic,
         ),
         blockquoteDecoration: BoxDecoration(
-          color: AppColors.primary.withOpacity(0.05),
+          color: AppColors.primary.withValues(alpha: 0.05),
           border: Border(
             left: BorderSide(color: AppColors.primary, width: 3),
           ),
@@ -220,7 +220,7 @@ class MessageBubble extends StatelessWidget {
         // Code inline
         code: TextStyle(
           backgroundColor: isDark
-              ? Colors.black.withOpacity(0.3)
+              ? Colors.black.withValues(alpha: 0.3)
               : AppColors.background,
           color: isDark ? AppColors.textWhite : AppColors.primary,
           fontFamily: 'monospace',
@@ -229,7 +229,7 @@ class MessageBubble extends StatelessWidget {
         // Bloc de code
         codeblockDecoration: BoxDecoration(
           color: isDark
-              ? Colors.black.withOpacity(0.3)
+              ? Colors.black.withValues(alpha: 0.3)
               : AppColors.background,
           borderRadius: BorderRadius.circular(8),
           border: Border.all(
