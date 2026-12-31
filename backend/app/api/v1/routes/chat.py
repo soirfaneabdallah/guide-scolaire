@@ -3,7 +3,7 @@
 # DESCRIPTION: Routes de chat avec contexte et mémoire
 # ============================================================
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
 from typing import Optional, List, Dict, Any
 import httpx
@@ -397,8 +397,8 @@ async def get_chat_history(
     subject_id: int,
     current_user: User = Depends(get_current_active_user),
     db: Session = Depends(get_db),
-    limit: int = 100,
-    offset: int = 0,
+    limit: int = Query(100, ge=1, le=200),
+    offset: int = Query(0, ge=0, le=100000),
 ):
     """Récupère l'historique des messages pour une matière donnée."""
     chat_repo = ChatRepository(db)
@@ -548,7 +548,7 @@ async def delete_message(
 # ============================================================
 
 @router.get("/ia/status")
-async def get_ia_status():
+async def get_ia_status(current_user: User = Depends(get_current_active_user)):
     """Vérifie le statut du service IA."""
     try:
         ia_client = IAClient()
@@ -558,10 +558,8 @@ async def get_ia_status():
             "ia_service": status
         }
     except Exception as e:
-        return {
-            "status": "error",
-            "error": str(e)
-        }
+        logger.exception("Chat service status check failed")
+        raise HTTPException(status_code=503, detail="Service temporairement indisponible.")
 
 
 # ============================================================
@@ -580,11 +578,8 @@ async def health_check():
             "ia_service": health
         }
     except Exception as e:
-        return {
-            "status": "error",
-            "service": "chat",
-            "error": str(e)
-        }
+        logger.exception("Chat health check failed")
+        raise HTTPException(status_code=503, detail="Service temporairement indisponible.")
 
 
 # ============================================================
@@ -592,7 +587,7 @@ async def health_check():
 # ============================================================
 
 @router.get("/agent/status")
-async def get_agent_status():
+async def get_agent_status(current_user: User = Depends(get_current_active_user)):
     """Vérifie le statut de l'agent."""
     try:
         sessions = agent_orchestrator.get_sessions()
