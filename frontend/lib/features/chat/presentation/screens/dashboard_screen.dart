@@ -111,7 +111,7 @@ class DashboardScreen extends StatelessWidget {
           borderRadius: BorderRadius.circular(AppConstants.cardBorderRadius),
           boxShadow: [
             BoxShadow(
-              color: Colors.grey.withOpacity(0.06),
+              color: Colors.grey.withValues(alpha: 0.06),
               blurRadius: 12,
               offset: const Offset(0, 4),
             ),
@@ -187,7 +187,7 @@ class DashboardScreen extends StatelessWidget {
       child: Text(
         '🧠 Assistant éducatif des Comores',
         style: TextStyle(
-          color: AppColors.textDisabled.withOpacity(0.6),
+          color: AppColors.textDisabled.withValues(alpha: 0.6),
           fontSize: 12,
         ),
       ),
