@@ -55,7 +55,7 @@ def login(
         logger.warning("Login rejected")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=str(e)
+            detail="Email ou mot de passe incorrect"
         )
 
 @router.post("/register", response_model=RegisterResponse, status_code=status.HTTP_201_CREATED)
