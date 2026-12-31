@@ -27,9 +27,9 @@ class HomeNews extends StatelessWidget {
           textAlign: TextAlign.center, style: theme.textTheme.bodyLarge),
         const SizedBox(height: 32),
         if (mobile)
-          const Column(children: [for (final item in news) _NewsCard(item: item)])
+          Column(children: [for (final item in news) _NewsCard(item: item)])
         else
-          const Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             for (final item in news) Expanded(child: _NewsCard(item: item)),
           ]),
       ]),
