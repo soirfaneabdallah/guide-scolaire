@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from .core.config import settings
+from .core.security_middleware import SecurityHeadersAndRateLimitMiddleware
 from .core.database import SessionLocal, engine, Base
 from .api.v1.routes.auth import router as auth_router
 from .api.v1.routes.chat import router as chat_router
@@ -131,6 +132,8 @@ app = FastAPI(
 )
 
 
+app.add_middleware(SecurityHeadersAndRateLimitMiddleware)
+
 # ============================================================
 # CORS
 # ============================================================
@@ -139,8 +142,9 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.ALLOWED_ORIGINS,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept", "Range"],
+    max_age=600,
     expose_headers=["Content-Range", "Accept-Ranges", "Content-Length"],
 )
 
