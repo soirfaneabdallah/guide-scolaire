@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/network/api_client.dart';
+import '../../../../core/routing/app_routes.dart';
 import '../../../auth/providers/auth_provider.dart';
 import '../../../dashboard/providers/dashboard_provider.dart';
 import '../../data/repositories/video_repository.dart';
@@ -354,9 +355,8 @@ class _HomeVideosScreenState extends State<HomeVideosScreen> {
   // ============================================================
 
   void _openSubject(dynamic subject) {
-    Navigator.pushNamed(
-      context,
-      '/subject-videos',
+    Navigator.of(context, rootNavigator: true).pushNamed(
+      AppRoutes.subjectVideos,
       arguments: {
         'subjectId': subject.id,
         'subjectName': subject.name,
@@ -374,12 +374,12 @@ class _HomeVideosScreenState extends State<HomeVideosScreen> {
       return;
     }
 
-    Navigator.pushNamed(
-      context,
-      '/video',
+    Navigator.of(context, rootNavigator: true).pushNamed(
+      AppRoutes.videoPlayer,
       arguments: {
-        'scriptId': video.id,
+        'scriptId': video.id.trim(),
         'title': video.title,
+        'subjectName': null,
         'description': video.description,
         'level': video.level,
         'duration': video.estimatedDurationSeconds,
