@@ -256,8 +256,8 @@ class AppTheme {
 
       // ----- Checkbox -----
       checkboxTheme: CheckboxThemeData(
-        fillColor: MaterialStateProperty.resolveWith((states) {
-          if (states.contains(MaterialState.selected)) {
+        fillColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
             return isDark ? AppColors.primaryLight : AppColors.primary;
           }
           return Colors.transparent;
@@ -292,9 +292,9 @@ class AppTheme {
       // ----- Dropdown -----
       dropdownMenuTheme: DropdownMenuThemeData(
         menuStyle: MenuStyle(
-          backgroundColor: MaterialStatePropertyAll(surface),
-          elevation: const MaterialStatePropertyAll(0),
-          shape: MaterialStatePropertyAll(
+          backgroundColor: WidgetStatePropertyAll(surface),
+          elevation: const WidgetStatePropertyAll(0),
+          shape: WidgetStatePropertyAll(
             RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(AppColors.radiusMedium),
               side: BorderSide(color: border, width: 1),
