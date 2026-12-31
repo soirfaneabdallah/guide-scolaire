@@ -3,9 +3,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../../../core/constants/app_colors.dart';
 import '../../../../core/network/api_client.dart';
-import '../../../../core/routing/app_routes.dart';
 import '../providers/video_generation_provider.dart';
 import '../widgets/step1_topic_input.dart';
 import '../widgets/step2_analysis.dart';
