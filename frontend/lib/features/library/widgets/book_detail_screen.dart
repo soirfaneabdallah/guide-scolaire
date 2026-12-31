@@ -873,7 +873,6 @@ class _BookDetailScreenState extends State<BookDetailScreen>
         _commentController.clear();
         setState(() {
           _replyingTo = null;
-          _replyToName = null;
           _isSubmitting = false;
           _collapsedThreads.remove(parentId);
         });
