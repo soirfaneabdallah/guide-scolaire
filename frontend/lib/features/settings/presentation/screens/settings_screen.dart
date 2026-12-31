@@ -263,7 +263,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             onChanged: (value) async {
               await settings.toggleNotifications(value);
             },
-            activeColor: AppColors.primary,
+            activeThumbColor: AppColors.primary,
             secondary: Icon(
               settings.notifications
                   ? Icons.notifications_active
@@ -284,7 +284,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             onChanged: (value) async {
               await settings.toggleSoundEffects(value);
             },
-            activeColor: AppColors.primary,
+            activeThumbColor: AppColors.primary,
             secondary: Icon(
               settings.soundEffects ? Icons.volume_up : Icons.volume_off,
               color: settings.soundEffects
@@ -341,7 +341,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             onChanged: (value) async {
               await settings.toggleAutoSave(value);
             },
-            activeColor: AppColors.primary,
+            activeThumbColor: AppColors.primary,
             secondary: Icon(
               settings.autoSave ? Icons.save : Icons.save_outlined,
               color: settings.autoSave
