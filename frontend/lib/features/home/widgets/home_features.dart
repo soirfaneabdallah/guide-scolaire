@@ -26,9 +26,9 @@ class HomeFeatures extends StatelessWidget {
           textAlign: TextAlign.center, style: theme.textTheme.bodyLarge),
         const SizedBox(height: 36),
         if (mobile)
-          const Column(children: [for (final feature in features) _FeatureCard(feature: feature)])
+          Column(children: [for (final feature in features) _FeatureCard(feature: feature)])
         else
-          const Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             for (final feature in features) Expanded(child: _FeatureCard(feature: feature)),
           ]),
       ]),
