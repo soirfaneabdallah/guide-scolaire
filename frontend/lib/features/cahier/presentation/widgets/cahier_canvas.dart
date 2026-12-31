@@ -31,7 +31,7 @@ class _CahierCanvasState extends State<CahierCanvas> {
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.05),
+            color: Colors.black.withValues(alpha: 0.05),
             blurRadius: 10,
             offset: const Offset(0, 4),
           ),
@@ -143,8 +143,8 @@ class _CanvasPainter extends CustomPainter {
 
   void _drawGrid(Canvas canvas, Size size) {
     final gridColor = isDark
-        ? Colors.white.withOpacity(0.05)
-        : Colors.blue.withOpacity(0.08);
+        ? Colors.white.withValues(alpha: 0.05)
+        : Colors.blue.withValues(alpha: 0.08);
 
     final paint = Paint()
       ..color = gridColor
@@ -155,7 +155,7 @@ class _CanvasPainter extends CustomPainter {
     for (double y = 0; y < size.height; y += 8) {
       final isMainLine = y % 40 == 0;
       paint.color = isMainLine
-          ? (isDark ? Colors.white.withOpacity(0.1) : Colors.blue.withOpacity(0.15))
+          ? (isDark ? Colors.white.withValues(alpha: 0.1) : Colors.blue.withValues(alpha: 0.15))
           : gridColor;
       paint.strokeWidth = isMainLine ? 1.5 : 1.0;
       canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
@@ -163,8 +163,8 @@ class _CanvasPainter extends CustomPainter {
 
     // Lignes verticales (marges)
     paint.color = isDark
-        ? Colors.white.withOpacity(0.05)
-        : Colors.blue.withOpacity(0.05);
+        ? Colors.white.withValues(alpha: 0.05)
+        : Colors.blue.withValues(alpha: 0.05);
     paint.strokeWidth = 1.0;
     canvas.drawLine(Offset(0, 0), Offset(0, size.height), paint);
     canvas.drawLine(
@@ -175,8 +175,8 @@ class _CanvasPainter extends CustomPainter {
 
     // Marge gauche (type cahier)
     paint.color = isDark
-        ? Colors.white.withOpacity(0.08)
-        : Colors.blue.withOpacity(0.1);
+        ? Colors.white.withValues(alpha: 0.08)
+        : Colors.blue.withValues(alpha: 0.1);
     paint.strokeWidth = 2.0;
     canvas.drawLine(
       Offset(20, 0),
@@ -186,8 +186,8 @@ class _CanvasPainter extends CustomPainter {
 
     // Marge droite
     paint.color = isDark
-        ? Colors.white.withOpacity(0.08)
-        : Colors.blue.withOpacity(0.1);
+        ? Colors.white.withValues(alpha: 0.08)
+        : Colors.blue.withValues(alpha: 0.1);
     paint.strokeWidth = 2.0;
     canvas.drawLine(
       Offset(size.width - 20, 0),
