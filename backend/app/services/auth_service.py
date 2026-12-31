@@ -15,6 +15,7 @@ class AuthService:
 
     def login(self, email: str, password: str) -> dict:
         """Authentifie un utilisateur"""
+        email = email.strip().lower()
         user = self.db.query(User).filter(User.email == email).first()
         
         if not user or not verify_password(password, user.password_hash):
@@ -98,6 +99,7 @@ class AuthService:
 
     def register(self, email: str, password: str, first_name: str, last_name: str, **kwargs) -> User:
         """Crée un nouvel utilisateur"""
+        email = email.strip().lower()
         if not isinstance(password, str) or not 8 <= len(password) <= 72:
             raise ValueError("Le mot de passe doit contenir entre 8 et 72 caractères.")
         
