@@ -10,7 +10,6 @@ import '../../data/repositories/video_repository.dart';
 import '../../domain/entities/video_script.dart';
 import '../providers/video_provider.dart';
 import '../widgets/video_card_horizontal.dart';
-import '../widgets/video_card.dart';
 import '../widgets/subject_card.dart';
 
 class HomeVideosScreen extends StatefulWidget {
