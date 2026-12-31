@@ -50,9 +50,20 @@ class AgentNodes:
         else:
             history_text = "Aucune action effectuee pour le moment."
         
+        # Contexte conversationnel (fourni par le parcours chat)
+        chat_history = state.get("context", {}).get("chat_history", [])
+        if chat_history:
+            context_text = "\\n".join(
+                f"- {item.get('role', 'user')}: {str(item.get('content', ''))[:500]}"
+                for item in chat_history[-10:]
+                if isinstance(item, dict)
+            )
+        else:
+            context_text = "Aucun historique conversationnel fourni."
+
         # Outils
         tools_text = self._get_tools_description()
-        
+
         return f"""Tu es un agent intelligent charge d'atteindre un objectif.
 
 📌 OBJECTIF: {state['objective']}
@@ -61,6 +72,8 @@ class AgentNodes:
 - Niveau: {state.get('level', '3eme')}
 - Matiere: {state.get('subject', 'general')}
 - Iteration: {state.get('iterations', 0)}/{state.get('max_iterations', 20)}
+- Historique de conversation:
+{context_text}
 
 📖 CONNAISSANCES ACQUISES:
 {knowledge_text}
@@ -120,35 +133,53 @@ REPONDS AVEC UN JSON UNIQUEMENT."""
                 turn_number=state.get('iterations', 0) + 1
             )
             
-            decision_text = response.get('response', '')
-            logger.debug(f"📝 Decision text: {decision_text[:200]}...")
-            
-            # ✅ Parser la decision JSON
-            try:
-                json_match = re.search(r'\{.*\}', decision_text, re.DOTALL)
-                if json_match:
-                    decision_data = json.loads(json_match.group())
-                else:
-                    # ✅ Essayer de parser tout le texte
-                    try:
-                        decision_data = json.loads(decision_text)
-                    except:
-                        decision_data = {
-                            "action": "finish",
-                            "final_answer": decision_text[:500],
-                            "reason": "Decision extraite du texte"
-                        }
-            except Exception as e:
-                logger.warning(f"⚠️ Erreur parsing JSON: {str(e)}")
-                decision_data = {
-                    "action": "finish",
-                    "final_answer": decision_text[:500],
-                    "reason": "Format de decision invalide"
-                }
-            
-            action = decision_data.get('action', 'finish')
-            logger.info(f"🎯 Action decidee: {action}")
-            
+            if response.get("fallback"):
+                raise RuntimeError("Le service IA a renvoyé une réponse de secours.")
+
+            decision_text = str(response.get("response", "")).strip()
+            if not decision_text:
+                raise ValueError("Réponse de décision vide.")
+            logger.debug("Decision text: %s", decision_text[:200])
+
+            # Extraire un objet JSON sans expression régulière gloutonne.
+            decoder = json.JSONDecoder()
+            decision_data = None
+            for index, character in enumerate(decision_text):
+                if character != "{":
+                    continue
+                try:
+                    candidate, _ = decoder.raw_decode(decision_text[index:])
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(candidate, dict):
+                    decision_data = candidate
+                    break
+
+            if decision_data is None:
+                raise ValueError("La décision du modèle n'est pas un objet JSON valide.")
+
+            action = decision_data.get("action")
+            if action == "clarify":
+                clarification = str(decision_data.get("question", "")).strip()
+                if not clarification:
+                    raise ValueError("La clarification demandée est vide.")
+                action = "finish"
+                final_answer = clarification
+            else:
+                final_answer = decision_data.get("final_answer")
+
+            if action not in {"rag", "tool", "finish"}:
+                raise ValueError(f"Action d'agent non autorisée: {action!r}")
+            if action == "rag" and not str(decision_data.get("query", "")).strip():
+                raise ValueError("Une requête est obligatoire pour l'action RAG.")
+            if action == "tool":
+                if not str(decision_data.get("tool", "")).strip():
+                    raise ValueError("Un nom d'outil est obligatoire.")
+                if not isinstance(decision_data.get("arguments", {}), dict):
+                    raise ValueError("Les arguments de l'outil doivent être un objet.")
+
+            logger.info("Action décidée: %s", action)
+
             # ✅ Mettre a jour l'historique
             step_history = state.get('step_history', [])
             step_history.append({
@@ -166,7 +197,7 @@ REPONDS AVEC UN JSON UNIQUEMENT."""
                 "current_query": decision_data.get('query'),
                 "current_tool": decision_data.get('tool'),
                 "current_arguments": decision_data.get('arguments', {}),
-                "final_answer": decision_data.get('final_answer'),
+                "final_answer": final_answer,
                 "completion_reason": decision_data.get('reason'),
                 "step_history": step_history,
                 "iterations": iterations,
