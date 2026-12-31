@@ -3,6 +3,7 @@
 # DESCRIPTION: Synthèse vocale via Edge TTS
 # ============================================================
 
+import asyncio
 import logging
 import tempfile
 from pathlib import Path
@@ -10,7 +11,7 @@ from typing import Optional
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 logger = logging.getLogger(__name__)
 
@@ -18,12 +19,11 @@ router = APIRouter(prefix="/api/tts", tags=["TTS"])
 
 
 class TTSRequest(BaseModel):
-    text: str
+    text: str = Field(min_length=1, max_length=10000)
     lang: str = "fr"
-    voice: Optional[str] = None  # ex: "fr-FR-DeniseNeural"
+    voice: Optional[str] = None
 
 
-# Voix par défaut par langue (Edge TTS)
 DEFAULT_VOICES = {
     "fr": "fr-FR-DeniseNeural",
     "en": "en-US-AriaNeural",
@@ -33,59 +33,74 @@ DEFAULT_VOICES = {
 
 @router.post("/synthesize")
 async def synthesize(request: TTSRequest):
-    """
-    Synthétise un texte en audio MP3 via Edge TTS.
+    """Génère une narration MP3 temporaire avec Microsoft Edge TTS."""
+    text = request.text.strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="Le texte à synthétiser est vide.")
 
-    Retourne directement les bytes MP3 (Content-Type: audio/mpeg).
-
-    ⚠️ Aucun fichier n'est stocké de façon permanente.
-    """
-    if not request.text.strip():
-        raise HTTPException(400, detail="Texte vide")
-
-    voice = request.voice or DEFAULT_VOICES.get(request.lang, "fr-FR-DeniseNeural")
+    language = request.lang.strip().lower().split("-")[0]
+    voice = request.voice or DEFAULT_VOICES.get(language, DEFAULT_VOICES["fr"])
 
     logger.info(
-        f"🎙️ [TTS] Synthèse: {len(request.text)} caractères, "
-        f"lang={request.lang}, voice={voice}"
+        "[TTS] Début synthèse : %s caractères, langue=%s, voix=%s",
+        len(text),
+        language,
+        voice,
     )
 
     try:
         import edge_tts
-
-        # Edge TTS écrit dans un fichier temporaire
-        with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as f:
-            tmp_path = Path(f.name)
-
-        try:
-            communicate = edge_tts.Communicate(request.text, voice)
-            await communicate.save(str(tmp_path))
-
-            if not tmp_path.exists() or tmp_path.stat().st_size == 0:
-                raise HTTPException(500, detail="Edge TTS a produit un fichier vide")
-
-            audio_bytes = tmp_path.read_bytes()
-            logger.info(f"✅ [TTS] {len(audio_bytes)} octets générés")
-
-            return Response(
-                content=audio_bytes,
-                media_type="audio/mpeg",
-                headers={
-                    "Content-Disposition": 'inline; filename="narration.mp3"',
-                    "Cache-Control": "no-store",
-                },
-            )
-        finally:
-            tmp_path.unlink(missing_ok=True)
-
-    except ImportError:
-        logger.error("❌ [TTS] edge-tts non installé : pip install edge-tts")
+    except ImportError as exc:
+        logger.exception("[TTS] Dépendance edge-tts absente.")
         raise HTTPException(
-            500,
-            detail="edge-tts non installé. Exécute : pip install edge-tts",
+            status_code=503,
+            detail="Le moteur vocal edge-tts n'est pas installé dans l'environnement IA. "
+                   "Installez les dépendances de ia-service/requirements.txt puis redémarrez le service.",
+        ) from exc
+
+    tmp_path: Optional[Path] = None
+    try:
+        with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as temp_file:
+            tmp_path = Path(temp_file.name)
+
+        communicate = edge_tts.Communicate(text, voice)
+        await asyncio.wait_for(communicate.save(str(tmp_path)), timeout=120)
+
+        if not tmp_path.is_file() or tmp_path.stat().st_size < 128:
+            raise RuntimeError("Edge TTS n'a produit aucun flux audio MP3 exploitable.")
+
+        audio_bytes = tmp_path.read_bytes()
+        if not audio_bytes.startswith(b"ID3") and not audio_bytes.startswith(b"\xff\xfb") and not audio_bytes.startswith(b"\xff\xf3") and not audio_bytes.startswith(b"\xff\xf2"):
+            logger.warning("[TTS] Le flux retourné ne commence pas par une signature MP3 connue.")
+
+        logger.info("[TTS] Synthèse terminée : %s octets.", len(audio_bytes))
+        return Response(
+            content=audio_bytes,
+            media_type="audio/mpeg",
+            headers={
+                "Content-Disposition": 'inline; filename="narration.mp3"',
+                "Cache-Control": "no-store",
+                "Content-Length": str(len(audio_bytes)),
+            },
         )
+
+    except asyncio.TimeoutError as exc:
+        logger.exception("[TTS] Délai de synthèse dépassé.")
+        raise HTTPException(
+            status_code=504,
+            detail="Le service de synthèse vocale n'a pas répondu dans le délai imparti. Vérifiez la connexion Internet du service IA.",
+        ) from exc
     except HTTPException:
         raise
-    except Exception as e:
-        logger.exception(f"❌ [TTS] Erreur: {e}")
-        raise HTTPException(500, detail=f"Échec TTS: {str(e)}")
+    except Exception as exc:
+        logger.exception("[TTS] Échec Edge TTS (%s): %s", type(exc).__name__, exc)
+        raise HTTPException(
+            status_code=502,
+            detail=f"Échec du fournisseur de synthèse vocale ({type(exc).__name__}). Vérifiez la connexion Internet et la disponibilité du service vocal.",
+        ) from exc
+    finally:
+        if tmp_path is not None:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                logger.warning("[TTS] Impossible de supprimer le fichier temporaire %s", tmp_path)
