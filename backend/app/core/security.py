@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta
 from typing import Optional
-from jose import JWTError, jwt
+import jwt
 from passlib.context import CryptContext
 from .config import settings
 
@@ -31,9 +31,9 @@ def create_refresh_token(data: dict) -> str:
 
 def decode_token(token: str, expected_type: Optional[str] = None) -> dict:
     try:
-        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM], options={"require_exp": True, "require_sub": True})
+        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM], options={"require": ["exp", "sub"]})
         if expected_type and payload.get("type") != expected_type:
             return {}
         return payload
-    except (JWTError, TypeError, ValueError):
+    except (jwt.PyJWTError, TypeError, ValueError):
         return {}
