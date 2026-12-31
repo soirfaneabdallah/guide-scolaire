@@ -193,8 +193,8 @@ class _BookDetailScreenState extends State<BookDetailScreen>
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
             colors: [
-              Colors.black.withOpacity(0.1),
-              Colors.black.withOpacity(0.5),
+              Colors.black.withValues(alpha: 0.1),
+              Colors.black.withValues(alpha: 0.5),
             ],
           ),
         ),
@@ -209,7 +209,7 @@ class _BookDetailScreenState extends State<BookDetailScreen>
                     shape: BoxShape.circle,
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withOpacity(0.3),
+                        color: Colors.black.withValues(alpha: 0.3),
                         blurRadius: 20,
                         spreadRadius: 5,
                       ),
@@ -230,7 +230,7 @@ class _BookDetailScreenState extends State<BookDetailScreen>
                     fontWeight: FontWeight.w500,
                     shadows: [
                       Shadow(
-                        color: Colors.black.withOpacity(0.5),
+                        color: Colors.black.withValues(alpha: 0.5),
                         blurRadius: 8,
                       ),
                     ],
@@ -394,7 +394,7 @@ class _BookDetailScreenState extends State<BookDetailScreen>
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
               decoration: BoxDecoration(
-                color: AppColors.primary.withOpacity(isDark ? 0.18 : 0.1),
+                color: AppColors.primary.withValues(alpha: isDark ? 0.18 : 0.1),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Text(
@@ -440,7 +440,7 @@ class _BookDetailScreenState extends State<BookDetailScreen>
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: isDark ? Colors.white.withOpacity(0.05) : Colors.grey[100],
+                color: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.grey[100],
                 shape: BoxShape.circle,
               ),
               child: Icon(
@@ -493,14 +493,14 @@ class _BookDetailScreenState extends State<BookDetailScreen>
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: isDark
-            ? (isReply ? Colors.white.withOpacity(0.035) : AppColors.surfaceDark)
+            ? (isReply ? Colors.white.withValues(alpha: 0.035) : AppColors.surfaceDark)
             : (isReply ? Colors.grey[50] : Colors.white),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
           color: isReplying
-              ? AppColors.primary.withOpacity(0.4)
+              ? AppColors.primary.withValues(alpha: 0.4)
               : (isDark
-                  ? (isReply ? Colors.white.withOpacity(0.06) : AppColors.borderDark)
+                  ? (isReply ? Colors.white.withValues(alpha: 0.06) : AppColors.borderDark)
                   : Colors.grey[200]!),
           width: isReplying ? 1.4 : 1,
         ),
@@ -552,7 +552,7 @@ class _BookDetailScreenState extends State<BookDetailScreen>
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                             decoration: BoxDecoration(
-                              color: AppColors.primary.withOpacity(isDark ? 0.16 : 0.1),
+                              color: AppColors.primary.withValues(alpha: isDark ? 0.16 : 0.1),
                               borderRadius: BorderRadius.circular(12),
                             ),
                             child: const Text(
@@ -591,7 +591,7 @@ class _BookDetailScreenState extends State<BookDetailScreen>
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
                     color: isReplying
-                        ? AppColors.primary.withOpacity(isDark ? 0.16 : 0.1)
+                        ? AppColors.primary.withValues(alpha: isDark ? 0.16 : 0.1)
                         : (isDark ? Colors.grey[800] : Colors.grey[100]),
                     borderRadius: BorderRadius.circular(16),
                   ),
@@ -615,7 +615,7 @@ class _BookDetailScreenState extends State<BookDetailScreen>
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
-                    color: isLiked ? Colors.red.withOpacity(0.1) : (isDark ? Colors.grey[800] : Colors.grey[100]),
+                    color: isLiked ? Colors.red.withValues(alpha: 0.1) : (isDark ? Colors.grey[800] : Colors.grey[100]),
                     borderRadius: BorderRadius.circular(16),
                   ),
                   child: Row(
@@ -676,7 +676,7 @@ class _BookDetailScreenState extends State<BookDetailScreen>
             decoration: BoxDecoration(
               border: Border(
                 left: BorderSide(
-                  color: isDark ? Colors.white.withOpacity(0.12) : Colors.black.withOpacity(0.08),
+                  color: isDark ? Colors.white.withValues(alpha: 0.12) : Colors.black.withValues(alpha: 0.08),
                   width: 2,
                 ),
               ),
