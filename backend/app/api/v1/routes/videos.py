@@ -57,6 +57,13 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/videos", tags=["Videos"])
 
+def _require_video_access(db: Session, script_id: str, user: User) -> VideoScript:
+    video = db.query(VideoScript).filter(VideoScript.id == script_id).first()
+    is_admin = str(user.role or "").lower() == "admin"
+    if video is None or not (video.is_validated or video.created_by == user.id or is_admin):
+        raise HTTPException(status_code=404, detail="Vidéo non trouvée")
+    return video
+
 
 # ============================================================
 # WORKER 1 : GÉNÉRATION DE SCRIPT (6-10 min)
@@ -630,7 +637,10 @@ async def regenerate_thumbnail(
     if not script:
         raise HTTPException(404, detail="Script non trouvé")
 
-    logger.critical(f"🖼️ [API] Régénération miniature pour {script_id}")
+    if script.created_by != current_user.id and str(current_user.role or "").lower() != "admin":
+        raise HTTPException(status_code=403, detail="Action non autorisée")
+
+    logger.info("Thumbnail regeneration requested for script %s", script_id)
 
     # Lancer dans un thread séparé
     thumbnail_thread = threading.Thread(
@@ -652,7 +662,9 @@ async def regenerate_thumbnail(
 async def purge_video_cache(
     current_user: User = Depends(get_current_active_user),
 ):
-    """Purge tout le cache vidéo (debug)."""
+    """Purge tout le cache vidéo (administrateurs uniquement)."""
+    if str(current_user.role or "").lower() != "admin":
+        raise HTTPException(status_code=403, detail="Action réservée aux administrateurs.")
     removed = StreamRenderer.cleanup_cache(force=True)
     return {"purged": removed}
 
@@ -821,6 +833,7 @@ async def stream_video(
     if not video:
         raise HTTPException(404, detail="Vidéo non trouvée")
 
+    _require_video_access(db, script_id, current_user)
     scenes = video.scenes or []
     if not scenes:
         raise HTTPException(422, detail="Pas de scènes")
@@ -868,6 +881,7 @@ async def get_video_detail(
     if not video:
         raise HTTPException(status_code=404, detail="Vidéo non trouvée")
 
+    _require_video_access(db, script_id, current_user)
     repo.increment_views(script_id)
     progress = repo.get_user_progress(current_user.id, script_id)
     video_dict = video.to_dict()
@@ -890,6 +904,7 @@ async def update_progress(
     db: Session = Depends(get_db),
 ):
     """Met à jour la progression."""
+    _require_video_access(db, script_id, current_user)
     repo = VideoRepository(db)
     progress = repo.update_progress(
         user_id=current_user.id,
@@ -913,6 +928,7 @@ async def report_video(
     db: Session = Depends(get_db),
 ):
     """Signale une vidéo."""
+    _require_video_access(db, script_id, current_user)
     repo = VideoRepository(db)
     report = repo.create_report(
         user_id=current_user.id,
