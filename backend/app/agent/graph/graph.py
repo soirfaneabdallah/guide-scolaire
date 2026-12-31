@@ -3,7 +3,7 @@
 # DESCRIPTION: Construction du graphe LangGraph
 # ============================================================
 
-from typing import Literal, Dict, Any
+from typing import Literal, Dict, Any, Optional
 from langgraph.graph import StateGraph, END
 
 from .state import AgentGraphState
@@ -119,7 +119,8 @@ class AgentGraph:
         session_id: str,
         subject: str = "general",
         level: str = "3eme",
-        max_iterations: int = 20
+        max_iterations: int = 20,
+        context: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """
         Execute l'agent sur un objectif.
@@ -133,7 +134,7 @@ class AgentGraph:
             "level": level,
             "iterations": 0,
             "max_iterations": max_iterations,
-            "context": {},
+            "context": dict(context or {}),
             "rag_results": [],
             "tool_results": [],
             "accumulated_knowledge": [],
