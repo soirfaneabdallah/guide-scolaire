@@ -26,6 +26,7 @@ from ....api.v1.schemas.chat_schemas import (
     ChatMessageResponse,
 )
 from ....agent.orchestrator.agent_orchestrator import agent_orchestrator
+from ....agent.routing import should_use_agent
 
 logger = logging.getLogger(__name__)
 
@@ -35,152 +36,6 @@ router = APIRouter(prefix="/chat", tags=["Chat"])
 # ============================================================
 #  DÉTECTION AMÉLIORÉE DE L'AGENT
 # ============================================================
-
-def should_use_agent(question: str, level: str = "3ème") -> bool:
-    """
-    Détecte si la question nécessite l'utilisation de l'agent.
-    Utilise plusieurs critères : mots-clés, longueur, niveau, patterns.
-    """
-    question_lower = question.lower()
-    
-    # ============================================================
-    # CRITÈRE 1: Mots-clés forts (agent obligatoire)
-    # ============================================================
-    strong_keywords = [
-        # Mathématiques avancées (avec et sans accents)
-        "primitive", "intégrale", "integrale",
-        "derivee", "deriver", "dérivée", "dériver",
-        "equation differentielle", "équation différentielle",
-        "limite", "suite",
-        "fonction exponentielle", "logarithme", "trigonométrie",
-        "vecteur", "matrice", "complexe", "nombre complexe",
-        "exponentielle", "logarithme", "log", "ln",
-        "sinus", "cosinus", "tangente",
-        
-        # Analyse et raisonnement
-        "demontre", "démontre", "prouve", "demonstration", "démonstration",
-        "raisonnement", "justifie", "explique pourquoi", "montre que",
-        "etudie", "étudie", "analyse", "compare", "synthese", "synthèse",
-        
-        # Recherche d'informations
-        "recherche", "trouve", "cherche", "document", "source",
-        "theoreme", "théorème", "loi", "principe", "regle", "règle",
-        
-        # Mots-clés complexes
-        "etape par etape", "étape par étape", "pas a pas", "pas à pas",
-        "detaille", "détaillé", "approfondi", "complexe", "difficile",
-        
-        # Mots-clés mathématiques supplémentaires
-        "integral", "integrales", "derive", "derivees", "derivee",
-        "equation", "équation", "resolution", "résolution",
-        "calculer", "calcule", "calcul",
-    ]
-    
-    for keyword in strong_keywords:
-        if keyword in question_lower:
-            logger.info(f"🔍 Agent déclenché par mot-clé fort: '{keyword}'")
-            return True
-    
-    # ============================================================
-    # CRITÈRE 2: Patterns mathématiques (avec accents)
-    # ============================================================
-    math_patterns = [
-        r'f\(x\)\s*=',           # f(x) =
-        r'g\(x\)\s*=',           # g(x) =
-        r'\bderiv[ée]e\b',       # dérivée (avec accent)
-        r'\bderivee\b',          # derivee (sans accent)
-        r'\bprimitive\b',        # primitive
-        r'\bintegral[ée]\b',     # intégrale
-        r'\bln\s*\(',            # ln(
-        r'\be\^',                # e^
-        r'\bexp\s*\(',           # exp(
-        r'\bsin\s*\(',           # sin(
-        r'\bcos\s*\(',           # cos(
-        r'\btan\s*\(',           # tan(
-        r'\blimite\b',           # limite
-        r'\bint_',               # ∫
-        r'\bsomme\b',            # somme
-        r'\bproduit\b',          # produit
-        r'\bracine\b',           # racine
-        r'\bcar[ée]\b',          # carré/carre
-        r'\bcube\b',             # cube
-        r'\bpuissance\b',        # puissance
-        r'\bexposant\b',         # exposant
-        r'\blogarithme\b',       # logarithme
-        r'\b[0-9]+\s*[=+*/^()]', # nombres avec symboles
-        r'\bcalculer\b',         # calculer
-        r'\brésoudre\b',         # résoudre
-        r'\bresoudre\b',         # resoudre
-    ]
-    
-    for pattern in math_patterns:
-        if re.search(pattern, question_lower):
-            logger.info(f"🔍 Agent déclenché par pattern mathématique: '{pattern}'")
-            return True
-    
-    # ============================================================
-    # CRITÈRE 3: Niveau avancé
-    # ============================================================
-    advanced_levels = ["terminale", "première", "premiere", "seconde", "licence", "master"]
-    if any(lvl in level.lower() for lvl in advanced_levels):
-        if len(question.split()) > 5:
-            logger.info(f"🔍 Agent déclenché par niveau avancé: {level}")
-            return True
-    
-    # ============================================================
-    # CRITÈRE 4: Longueur de la question
-    # ============================================================
-    word_count = len(question.split())
-    if word_count > 15:
-        logger.info(f"🔍 Agent déclenché par longueur: {word_count} mots")
-        return True
-    
-    # ============================================================
-    # CRITÈRE 5: Mots-clés faibles (agent recommandé)
-    # ============================================================
-    weak_keywords = [
-        "explique", "expliquer", "comment", "pourquoi", "quel est",
-        "calcule", "calculer", "résous", "resous", "trouve", "determine", "détermine",
-        "sais-tu", "peux-tu", "pourrais-tu",
-        "j'aimerais", "je voudrais",
-    ]
-    
-    weak_count = sum(1 for kw in weak_keywords if kw in question_lower)
-    if weak_count >= 2 and len(question.split()) > 8:
-        logger.info(f"🔍 Agent déclenché par mots-clés faibles: {weak_count}")
-        return True
-    
-    # ============================================================
-    # CRITÈRE 6: Questions avec des nombres ou formules
-    # ============================================================
-    has_numbers = bool(re.search(r'\d', question))
-    has_math_symbols = bool(re.search(r'[=+*/^()]', question))
-    
-    if has_numbers and has_math_symbols and len(question.split()) > 5:
-        logger.info(f"🔍 Agent déclenché par nombres et symboles mathématiques")
-        return True
-    
-    # ============================================================
-    # CRITÈRE 7: Mots de la question précédente
-    # ============================================================
-    follow_up_patterns = [
-        r'primitive', r'intégrale', r'integrale', r'dérivée', r'derivee',
-        r'donc', r'alors', r'ensuite',
-        r'et si', r'mais', r'pourquoi',
-    ]
-    
-    for pattern in follow_up_patterns:
-        if pattern in question_lower:
-            logger.info(f"🔍 Agent déclenché par question de suivi: '{pattern}'")
-            return True
-    
-    # ============================================================
-    # DÉFAUT: Ne pas utiliser l'agent
-    # ============================================================
-    logger.info("ℹ️ Question simple, utilisation du LLM standard")
-    return True
-
-
 
 def format_chat_history(messages: list, limit: int = 10) -> List[Dict[str, str]]:
     """
@@ -297,9 +152,9 @@ async def ask_question(
                 
                 logger.info(f"✅ Agent terminé: {agent_result.get('iterations', 0)} itérations")
                 
-                # ✅ Si l'agent a échoué, fallback sur le LLM
-                if "Erreur" in answer or "pas pu" in answer:
-                    logger.warning("⚠️ Agent a échoué, fallback sur le LLM")
+                # A failed or incomplete agent run must never be presented as a valid answer.
+                if not agent_result.get("success", False) or not answer.strip():
+                    logger.warning("Agent incomplet/échoué : fallback vers le LLM standard")
                     use_agent = False
                 
             except Exception as e:
@@ -384,7 +239,7 @@ async def ask_question(
         
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Erreur lors du traitement de la question: {str(e)}"
+            detail="Une erreur est survenue lors du traitement de la question."
         )
 
 
