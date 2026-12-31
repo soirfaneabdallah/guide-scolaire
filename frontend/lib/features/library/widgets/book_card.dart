@@ -34,8 +34,8 @@ class _BookCardState extends State<BookCard> {
     // ✅ Créer la matrice de transformation
     final Matrix4 transform = _isHovered
         ? (Matrix4.identity()
-          ..translate(0, -8, 0)
-          ..scale(1.02))
+          ..translateByDouble(0, -8, 0, 1)
+          ..scaleByDouble(1.02, 1.02, 1.02, 1))
         : Matrix4.identity();
 
     return MouseRegion(
