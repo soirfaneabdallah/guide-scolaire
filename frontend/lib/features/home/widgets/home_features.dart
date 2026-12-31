@@ -28,7 +28,7 @@ class HomeFeatures extends StatelessWidget {
         if (mobile)
           Column(children: [for (final feature in features) _FeatureCard(feature: feature)])
         else
-          Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             for (final feature in features) Expanded(child: _FeatureCard(feature: feature)),
           ]),
       ]),
