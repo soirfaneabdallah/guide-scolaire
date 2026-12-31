@@ -84,7 +84,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               decoration: BoxDecoration(
                 color: Colors.white,
                 border: Border(
-                  right: BorderSide(color: AppColors.divider.withOpacity(0.5)),
+                  right: BorderSide(color: AppColors.divider.withValues(alpha: 0.5)),
                 ),
               ),
               child: const DashboardSidebar(),
