@@ -14,13 +14,18 @@ class Settings(BaseSettings):
     APP_VERSION: str = "1.0.0"
     DEBUG: bool = False
     ENVIRONMENT: str = "development"
-    ALLOWED_ORIGINS: List[str] = Field(default_factory=lambda: ["http://localhost:57270", "http://127.0.0.1:57270"])
+    ALLOWED_ORIGINS: List[str] = Field(default_factory=lambda: [
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "http://localhost:57270",
+        "http://127.0.0.1:57270",
+    ])
     SMTP_HOST: str = ""
     SMTP_PORT: int = 587
     SMTP_USER: str = ""
     SMTP_PASSWORD: str = ""
     SMTP_FROM: str = "noreply@elearningai.km"
-    FRONTEND_URL: str = "http://localhost:57270"
+    FRONTEND_URL: str = "http://localhost:3000"
     model_config = SettingsConfigDict(env_file=".env", case_sensitive=True, extra="ignore")
 
 settings = Settings()
