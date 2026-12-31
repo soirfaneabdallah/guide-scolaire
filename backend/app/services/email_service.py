@@ -86,14 +86,10 @@ class EmailService:
         </html>
         """
 
-        # En dev : juste logguer
+        # Never write reset links or tokens to application logs.
         if not self.enabled:
-            logger.info("=" * 60)
-            logger.info("📧 [Email DEV] Destinataire : %s", to_email)
-            logger.info("📧 [Email DEV] Sujet : %s", subject)
-            logger.info("📧 [Email DEV] URL reset : %s", reset_url)
-            logger.info("=" * 60)
-            return True
+            logger.warning("Password reset email not sent: SMTP is not configured.")
+            return False
 
         # En prod : envoyer
         try:
@@ -108,8 +104,8 @@ class EmailService:
                 server.login(self.smtp_user, self.smtp_password)
                 server.send_message(msg)
 
-            logger.info(f"✅ [Email] Envoyé à {to_email}")
+            logger.info("Password reset email sent.")
             return True
         except Exception as e:
-            logger.error(f"❌ [Email] Erreur envoi à {to_email}: {e}")
+            logger.error("Email delivery failed: %s", type(e).__name__)
             return False
