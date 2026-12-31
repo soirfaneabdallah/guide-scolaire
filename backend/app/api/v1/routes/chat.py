@@ -141,7 +141,6 @@ async def ask_question(
                     level=request.level,
                     context={
                         "chat_history": history_formatted,
-                        "last_messages": recent_messages
                     },
                     max_iterations=10
                 )
