@@ -774,11 +774,20 @@ class _SubjectVideosScreenState extends State<SubjectVideosScreen> {
   }
 
   void _openVideo(dynamic video) {
-    Navigator.pushNamed(
-      context,
+    final scriptId = video.id?.toString().trim() ?? '';
+    if (scriptId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Cette vidéo ne possède pas d’identifiant valide.'),
+        ),
+      );
+      return;
+    }
+
+    Navigator.of(context, rootNavigator: true).pushNamed(
       AppRoutes.videoPlayer,
       arguments: {
-        'scriptId': video.id,
+        'scriptId': scriptId,
         'title': video.title,
         'subjectName': widget.subjectName,
         'description': video.description,
