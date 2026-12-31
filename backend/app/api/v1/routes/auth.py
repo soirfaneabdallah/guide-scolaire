@@ -19,6 +19,7 @@ from ..schemas.auth_schemas import (
     RefreshTokenRequest,
     UserResponse,
     UserUpdateRequest,
+    PasswordChangeRequest,
 )
 
 from ....models.password_reset_token import PasswordResetToken
@@ -224,32 +225,20 @@ def delete_avatar(
 
 @router.put("/me/password", status_code=status.HTTP_204_NO_CONTENT)
 def change_password(
-    current_password: str,
-    new_password: str,
+    request: PasswordChangeRequest,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
-    """Change le mot de passe de l'utilisateur"""
+    """Change le mot de passe avec un corps JSON, jamais dans l'URL."""
     from ....core.security import verify_password, get_password_hash
-    
-    # ✅ Vérifier l'ancien mot de passe
-    if not verify_password(current_password, current_user.password_hash):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Mot de passe actuel incorrect"
-        )
-    
-    # ✅ Vérifier la complexité du nouveau mot de passe
-    if len(new_password) < 8:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Le mot de passe doit contenir au moins 8 caractères"
-        )
-    
-    # ✅ Mettre à jour le mot de passe
-    current_user.password_hash = get_password_hash(new_password)
+    if not verify_password(request.current_password, current_user.password_hash):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Mot de passe actuel incorrect")
+    current_user.password_hash = get_password_hash(request.new_password)
+    db.query(PasswordResetToken).filter(
+        PasswordResetToken.user_id == current_user.id,
+        PasswordResetToken.used.is_(False),
+    ).update({"used": True, "used_at": datetime.utcnow()}, synchronize_session=False)
     db.commit()
-    
     return None
 
 class ForgotPasswordRequest(BaseModel):
