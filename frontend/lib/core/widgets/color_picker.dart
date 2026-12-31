@@ -87,7 +87,7 @@ class _ColorPickerState extends State<ColorPicker> {
                   boxShadow: [
                     if (isSelected)
                       BoxShadow(
-                        color: color.withOpacity(0.4),
+                        color: color.withValues(alpha: 0.4),
                         blurRadius: isMobile ? 6 : 8,
                         spreadRadius: isMobile ? 1 : 2,
                       ),
