@@ -121,7 +121,7 @@ class _IconPickerState extends State<IconPicker> {
                 height: itemSize,
                 decoration: BoxDecoration(
                   color: isSelected
-                      ? AppColors.primary.withOpacity(0.15)
+                      ? AppColors.primary.withValues(alpha: 0.15)
                       : isDark
                           ? Colors.grey[800]
                           : Colors.grey[50],
@@ -137,7 +137,7 @@ class _IconPickerState extends State<IconPicker> {
                   boxShadow: [
                     if (isSelected)
                       BoxShadow(
-                        color: AppColors.primary.withOpacity(0.2),
+                        color: AppColors.primary.withValues(alpha: 0.2),
                         blurRadius: isMobile ? 4 : 8,
                       ),
                   ],
