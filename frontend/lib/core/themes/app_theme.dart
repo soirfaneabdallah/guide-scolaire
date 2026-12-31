@@ -198,7 +198,7 @@ class AppTheme {
           foregroundColor: Colors.white,
           disabledBackgroundColor:
               (isDark ? AppColors.primaryLight : AppColors.primary)
-                  .withOpacity(0.5),
+                  .withValues(alpha: 0.5),
           disabledForegroundColor: Colors.white70,
           elevation: 0,
           shadowColor: Colors.transparent,
