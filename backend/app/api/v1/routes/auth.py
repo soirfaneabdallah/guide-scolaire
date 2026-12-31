@@ -26,6 +26,7 @@ from ....services.email_service import EmailService
 from pydantic import BaseModel, EmailStr, Field
 from datetime import datetime
 import re
+import hashlib
 import logging
 
 logging.basicConfig(level=logging.INFO)
@@ -310,9 +311,10 @@ async def forgot_password(
     ).update({"used": True, "used_at": datetime.utcnow()})
 
     # 3. Créer un nouveau token
+    raw_token = PasswordResetToken.generate_token()
     token = PasswordResetToken(
         user_id=user.id,
-        token=PasswordResetToken.generate_token(),
+        token=hashlib.sha256(raw_token.encode("utf-8")).hexdigest(),
         expires_at=PasswordResetToken.default_expiry(),
     )
     db.add(token)
@@ -325,7 +327,7 @@ async def forgot_password(
     email_service.send_password_reset_email(
         to_email=user.email,
         user_name=user_name,
-        reset_token=token.token,
+        reset_token=raw_token,
     )
 
     logger.info("Password reset email processing completed")
@@ -344,8 +346,9 @@ async def forgot_password(
 @router.get("/verify-reset-token/{token}")
 async def verify_reset_token(token: str, db: Session = Depends(get_db)):
     """Vérifie si un token de réinitialisation est valide."""
+    token_digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
     reset_token = db.query(PasswordResetToken).filter(
-        PasswordResetToken.token == token,
+        PasswordResetToken.token == token_digest,
     ).first()
 
     if not reset_token:
@@ -380,8 +383,9 @@ async def reset_password(
     logger.info("Password reset submitted")
 
     # 1. Vérifier le token
+    token_digest = hashlib.sha256(request.token.encode("utf-8")).hexdigest()
     reset_token = db.query(PasswordResetToken).filter(
-        PasswordResetToken.token == request.token,
+        PasswordResetToken.token == token_digest,
     ).first()
 
     if not reset_token:
