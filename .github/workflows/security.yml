@@ -23,6 +23,7 @@ jobs:
       - name: Audit pinned backend dependencies
         run: pip-audit -r backend/requirements.txt
       - name: Compile backend source
+        if: always()
         run: python -m compileall -q backend/app
 
   flutter-analysis:
