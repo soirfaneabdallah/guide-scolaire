@@ -172,11 +172,10 @@ class Step3Questions extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 child: Row(
                   children: [
-                    Radio<bool>(
-                      value: true,
+                    RadioGroup<bool>(
                       groupValue: isSelected,
                       onChanged: (_) => provider.setAnswer(question.id, opt),
-                      activeColor: AppColors.primary,
+                      child: const Radio<bool>(value: true),
                     ),
                     Expanded(
                       child: Text(
