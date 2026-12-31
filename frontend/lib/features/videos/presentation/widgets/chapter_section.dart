@@ -66,7 +66,7 @@ class ChapterSection extends StatelessWidget {
                         width: 44,
                         height: 44,
                         decoration: BoxDecoration(
-                          color: color.withOpacity(0.15),
+                          color: color.withValues(alpha: 0.15),
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: Center(
@@ -200,7 +200,7 @@ class ChapterSection extends StatelessWidget {
                 color: isCompleted
                     ? color
                     : (isStarted
-                        ? color.withOpacity(0.2)
+                        ? color.withValues(alpha: 0.2)
                         : (isDark
                             ? AppColors.borderDark
                             : AppColors.border)),
