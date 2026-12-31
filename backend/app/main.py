@@ -32,6 +32,14 @@ if settings.ENVIRONMENT.lower() == "production":
         raise RuntimeError("SECRET_KEY doit être une valeur aléatoire d'au moins 32 caractères en production.")
     if "*" in settings.ALLOWED_ORIGINS:
         raise RuntimeError("ALLOWED_ORIGINS ne doit pas contenir '*' en production.")
+    if settings.ALGORITHM != "HS256":
+        raise RuntimeError("Seul HS256 est autorisé pour les jetons JWT.")
+    if not settings.FRONTEND_URL.lower().startswith("https://"):
+        raise RuntimeError("FRONTEND_URL doit utiliser HTTPS en production.")
+    if not settings.SMTP_HOST or not settings.SMTP_USER or not settings.SMTP_PASSWORD:
+        raise RuntimeError("La configuration SMTP doit être complète en production.")
+    if any(not origin.lower().startswith("https://") for origin in settings.ALLOWED_ORIGINS):
+        raise RuntimeError("Toutes les origines CORS de production doivent utiliser HTTPS.")
 
 
 
