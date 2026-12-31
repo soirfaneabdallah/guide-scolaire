@@ -276,7 +276,7 @@ class _RegisterPageState extends State<RegisterPage>
               height: 300,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: Colors.white.withOpacity(0.05),
+                color: Colors.white.withValues(alpha: 0.05),
               ),
             ),
           ),
@@ -288,7 +288,7 @@ class _RegisterPageState extends State<RegisterPage>
               height: 250,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: Colors.white.withOpacity(0.05),
+                color: Colors.white.withValues(alpha: 0.05),
               ),
             ),
           ),
@@ -339,7 +339,7 @@ class _RegisterPageState extends State<RegisterPage>
                       'Crée ton compte gratuitement et accède à des '
                       'centaines de vidéos pédagogiques adaptées à ton niveau.',
                       style: TextStyle(
-                        color: Colors.white.withOpacity(0.75),
+                        color: Colors.white.withValues(alpha: 0.75),
                         fontSize: 16,
                         height: 1.5,
                       ),
@@ -365,7 +365,7 @@ class _RegisterPageState extends State<RegisterPage>
                 Text(
                   '© 2026 E-learningAI · Comores',
                   style: TextStyle(
-                    color: Colors.white.withOpacity(0.5),
+                    color: Colors.white.withValues(alpha: 0.5),
                     fontSize: 13,
                   ),
                 ),
@@ -384,7 +384,7 @@ class _RegisterPageState extends State<RegisterPage>
           width: 32,
           height: 32,
           decoration: BoxDecoration(
-            color: Colors.white.withOpacity(0.12),
+            color: Colors.white.withValues(alpha: 0.12),
             borderRadius: BorderRadius.circular(8),
           ),
           child: Icon(icon, color: Colors.white, size: 16),
@@ -393,7 +393,7 @@ class _RegisterPageState extends State<RegisterPage>
         Text(
           label,
           style: TextStyle(
-            color: Colors.white.withOpacity(0.9),
+            color: Colors.white.withValues(alpha: 0.9),
             fontSize: 14,
             fontWeight: FontWeight.w500,
           ),
@@ -918,7 +918,7 @@ class _RegisterPageState extends State<RegisterPage>
         style: ElevatedButton.styleFrom(
           backgroundColor: AppColors.primary,
           foregroundColor: Colors.white,
-          disabledBackgroundColor: AppColors.primary.withOpacity(0.6),
+          disabledBackgroundColor: AppColors.primary.withValues(alpha: 0.6),
           disabledForegroundColor: Colors.white70,
           elevation: 0,
           shadowColor: Colors.transparent,
