@@ -26,6 +26,12 @@ logger = logging.getLogger(__name__)
 
 # Refuser les paramètres de démonstration en production.
 if settings.ENVIRONMENT.lower() == "production":
+    if settings.DEBUG:
+        raise RuntimeError("DEBUG doit être désactivé en production.")
+    if not settings.DATABASE_URL.lower().startswith(("postgresql://", "postgresql+psycopg2://")):
+        raise RuntimeError("Une base PostgreSQL est requise en production.")
+    if not settings.BASE_URL.lower().startswith("https://"):
+        raise RuntimeError("BASE_URL doit utiliser HTTPS en production.")
     if len(settings.SECRET_KEY) < 32 or settings.SECRET_KEY == "DEV_ONLY_CHANGE_ME_WITH_A_RANDOM_SECRET":
         raise RuntimeError("SECRET_KEY doit être une valeur aléatoire d'au moins 32 caractères en production.")
     if "*" in settings.ALLOWED_ORIGINS:
