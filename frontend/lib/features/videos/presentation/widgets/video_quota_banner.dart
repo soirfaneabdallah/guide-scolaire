@@ -73,7 +73,7 @@ class VideoQuotaBanner extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
           color: isLow || isExceeded
-              ? AppColors.warning.withOpacity(0.3)
+              ? AppColors.warning.withValues(alpha: 0.3)
               : (isDark ? AppColors.borderDark : AppColors.border),
         ),
       ),
@@ -180,7 +180,7 @@ class VideoQuotaBanner extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
-                color: AppColors.warning.withOpacity(0.1),
+                color: AppColors.warning.withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(6),
               ),
               child: const Row(
@@ -213,7 +213,7 @@ class VideoQuotaBanner extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
-                color: AppColors.error.withOpacity(0.1),
+                color: AppColors.error.withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(6),
               ),
               child: const Row(
