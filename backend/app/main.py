@@ -24,7 +24,7 @@ from .models import *  # noqa: F401,F403
 logger = logging.getLogger(__name__)
 
 # Refuser les paramètres de démonstration en production.
-if not settings.DEBUG:
+if settings.ENVIRONMENT.lower() == "production":
     if len(settings.SECRET_KEY) < 32 or settings.SECRET_KEY == "DEV_ONLY_CHANGE_ME_WITH_A_RANDOM_SECRET":
         raise RuntimeError("SECRET_KEY doit être une valeur aléatoire d'au moins 32 caractères en production.")
     if "*" in settings.ALLOWED_ORIGINS:
