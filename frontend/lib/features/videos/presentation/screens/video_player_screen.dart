@@ -6,9 +6,9 @@ import 'package:provider/provider.dart';
 import 'package:video_player/video_player.dart';
 
 import '../../../auth/providers/auth_provider.dart';
-import '../../../../../core/constants/app_colors.dart';
-import '../../../../../core/config/environment.dart';
-import '../../../../../core/network/api_client.dart';
+import '../../../../core/constants/app_colors.dart';
+import '../../../../core/config/environment.dart';
+import '../../../../core/network/api_client.dart';
 import '../../data/models/comment_model.dart';
 import '../../data/repositories/video_player_repository.dart';
 import '../providers/video_player_provider.dart';
@@ -118,10 +118,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
         '${EnvironmentConfig.baseUrl}/api/v1/videos/${Uri.encodeComponent(widget.scriptId)}/stream',
       ).replace(queryParameters: {'token': token});
 
-      _videoController = VideoPlayerController.networkUrl(
-        streamUri,
-        httpHeaders: {'Authorization': 'Bearer $token'},
-      );
+      _videoController = VideoPlayerController.networkUrl(streamUri);
 
       await _videoController!.initialize();
       if (!mounted) return;
