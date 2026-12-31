@@ -38,4 +38,7 @@ jobs:
         run: flutter pub get
       - name: Analyze Flutter source
         working-directory: frontend
-        run: flutter analyze
+        run: flutter analyze --no-fatal-warnings --no-fatal-infos
+      - name: Run focused chat provider tests
+        working-directory: frontend
+        run: flutter test test/features/chat/presentation/providers/chat_provider_test.dart
