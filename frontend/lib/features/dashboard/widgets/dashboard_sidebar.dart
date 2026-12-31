@@ -132,8 +132,8 @@ class DashboardSidebar extends StatelessWidget {
                 child: Container(
                   height: 1,
                   color: isDark
-                      ? Colors.white.withOpacity(0.06)
-                      : Colors.black.withOpacity(0.05),
+                      ? Colors.white.withValues(alpha: 0.06)
+                      : Colors.black.withValues(alpha: 0.05),
                 ),
               ),
               if (provider.isLoading)
@@ -238,8 +238,8 @@ class DashboardSidebar extends StatelessWidget {
           child: Container(
             height: 1,
             color: isDark
-                ? Colors.white.withOpacity(0.06)
-                : Colors.black.withOpacity(0.05),
+                ? Colors.white.withValues(alpha: 0.06)
+                : Colors.black.withValues(alpha: 0.05),
           ),
         ),
         const SizedBox(height: 4),
@@ -519,16 +519,16 @@ class _SidebarItemState extends State<_SidebarItem> {
       child: Material(
         color: widget.isSelected
             ? (widget.isDark
-                ? Colors.white.withOpacity(0.06)
-                : Colors.black.withOpacity(0.04))
+                ? Colors.white.withValues(alpha: 0.06)
+                : Colors.black.withValues(alpha: 0.04))
             : Colors.transparent,
         borderRadius: BorderRadius.circular(10),
         child: InkWell(
           onTap: widget.onTap,
           borderRadius: BorderRadius.circular(10),
           hoverColor: widget.isDark
-              ? Colors.white.withOpacity(0.045)
-              : Colors.black.withOpacity(0.035),
+              ? Colors.white.withValues(alpha: 0.045)
+              : Colors.black.withValues(alpha: 0.035),
           mouseCursor: SystemMouseCursors.click,
           child: Padding(
             padding: EdgeInsets.symmetric(
@@ -598,16 +598,16 @@ class _SubjectItem extends StatelessWidget {
       child: Material(
         color: isSelected
             ? (isDark
-                ? Colors.white.withOpacity(0.06)
-                : Colors.black.withOpacity(0.04))
+                ? Colors.white.withValues(alpha: 0.06)
+                : Colors.black.withValues(alpha: 0.04))
             : Colors.transparent,
         borderRadius: BorderRadius.circular(10),
         child: InkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(10),
           hoverColor: isDark
-              ? Colors.white.withOpacity(0.045)
-              : Colors.black.withOpacity(0.035),
+              ? Colors.white.withValues(alpha: 0.045)
+              : Colors.black.withValues(alpha: 0.035),
           mouseCursor: SystemMouseCursors.click,
           child: Padding(
             padding: EdgeInsets.symmetric(
@@ -643,7 +643,7 @@ class _SubjectItem extends StatelessWidget {
                     icon: Icon(
                       Icons.more_vert,
                       size: 16,
-                      color: textColor.withOpacity(0.6),
+                      color: textColor.withValues(alpha: 0.6),
                     ),
                     color: isDark ? AppColors.surfaceDark : Colors.white,
                     tooltip: 'Options',
@@ -749,8 +749,8 @@ class _AddSubjectButtonState extends State<_AddSubjectButton> {
         child: Material(
           color: _hovering
               ? (widget.isDark
-                  ? Colors.white.withOpacity(0.06)
-                  : Colors.black.withOpacity(0.04))
+                  ? Colors.white.withValues(alpha: 0.06)
+                  : Colors.black.withValues(alpha: 0.04))
               : Colors.transparent,
           borderRadius: BorderRadius.circular(10),
           child: InkWell(
