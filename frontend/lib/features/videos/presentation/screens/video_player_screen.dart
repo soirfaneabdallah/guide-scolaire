@@ -5,8 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:video_player/video_player.dart';
 
-import '../..../../../../auth/providers/auth_provider.dart';
+import '../../../auth/providers/auth_provider.dart';
 import '../../../../../core/constants/app_colors.dart';
+import '../../../../../core/config/environment.dart';
 import '../../../../../core/network/api_client.dart';
 import '../../data/models/comment_model.dart';
 import '../../data/repositories/video_player_repository.dart';
@@ -110,12 +111,15 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
         throw Exception('Token manquant. Veuillez vous reconnecter.');
       }
 
-      final baseUrl = 'http://localhost:8000';
-      final streamUrl =
-          '$baseUrl/api/v1/videos/${widget.scriptId}/stream?token=$token';
+      // Utiliser la même URL de base que les autres appels API.
+      // La query string transmet le token car le lecteur Web ne garantit
+      // pas l'envoi des en-têtes Authorization personnalisés.
+      final streamUri = Uri.parse(
+        '${EnvironmentConfig.baseUrl}/api/v1/videos/${Uri.encodeComponent(widget.scriptId)}/stream',
+      ).replace(queryParameters: {'token': token});
 
       _videoController = VideoPlayerController.networkUrl(
-        Uri.parse(streamUrl),
+        streamUri,
         httpHeaders: {'Authorization': 'Bearer $token'},
       );
 
