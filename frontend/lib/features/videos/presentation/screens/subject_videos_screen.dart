@@ -657,8 +657,13 @@ class _SubjectVideosScreenState extends State<SubjectVideosScreen> {
                   ),
                 ),
                 onTap: () {
+                  // Fermer d'abord le menu mobile, puis ouvrir le sélecteur.
+                  // Enchaîner deux routes modales dans le même callback peut
+                  // faire disparaître le second bottom sheet immédiatement.
                   Navigator.pop(context);
-                  _showLevelPicker();
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted) _showLevelPicker();
+                  });
                 },
               ),
 
