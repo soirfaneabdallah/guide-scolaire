@@ -10,7 +10,6 @@ import httpx
 import logging
 import time
 import traceback
-import re
 
 from ....core.database import get_db
 from ....core.dependencies import get_current_active_user
@@ -34,7 +33,7 @@ router = APIRouter(prefix="/chat", tags=["Chat"])
 
 
 # ============================================================
-#  DÉTECTION AMÉLIORÉE DE L'AGENT
+#  HISTORIQUE DE CONVERSATION
 # ============================================================
 
 def format_chat_history(messages: list, limit: int = 10) -> List[Dict[str, str]]:
