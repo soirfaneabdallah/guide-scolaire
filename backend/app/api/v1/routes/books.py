@@ -4,8 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status, Query, File, Uplo
 from sqlalchemy.orm import Session
 from typing import Optional, List
 import os
-import shutil
-from datetime import datetime
+import uuid
 from ....core.database import get_db
 from ....core.dependencies import get_current_active_user, get_current_active_user_optional
 from ....models.user import User
@@ -34,21 +33,41 @@ async def upload_file(
     type: str = Form(...),
     current_user: User = Depends(get_current_active_user),
 ):
-    """Upload un fichier (PDF ou image)"""
-    # Créer le dossier
+    """Upload sécurisé d’un PDF ou d’une image de couverture."""
+    import uuid
+
+    if type not in {"pdf", "image"}:
+        raise HTTPException(status_code=400, detail="Type de fichier invalide.")
+
+    max_size = 20 * 1024 * 1024 if type == "pdf" else 5 * 1024 * 1024
+    data = await file.read(max_size + 1)
+    await file.close()
+    if not data:
+        raise HTTPException(status_code=400, detail="Fichier vide.")
+    if len(data) > max_size:
+        raise HTTPException(status_code=413, detail="Fichier trop volumineux.")
+
+    if type == "pdf":
+        valid = data.startswith(b"%PDF-")
+        extension = ".pdf"
+    else:
+        valid = (data.startswith(bytes([255, 216, 255])) or
+                 data.startswith(bytes([137, 80, 78, 71, 13, 10, 26, 10])) or
+                 (data.startswith(b"RIFF") and data[8:12] == b"WEBP"))
+        extension = (".jpg" if data.startswith(bytes([255, 216, 255])) else
+                     ".png" if data.startswith(bytes([137, 80, 78, 71])) else ".webp")
+    if not valid:
+        raise HTTPException(status_code=400, detail="Le contenu du fichier ne correspond pas au format autorisé.")
+
     folder = "pdfs" if type == "pdf" else "covers"
-    os.makedirs(f"uploads/{folder}", exist_ok=True)
-    
-    # Générer un nom unique
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    filename = f"{timestamp}_{file.filename}"
-    filepath = f"uploads/{folder}/{filename}"
-    
-    # Sauvegarder
-    with open(filepath, "wb") as buffer:
-        shutil.copyfileobj(file.file, buffer)
-    
-    # Retourner l'URL
+    os.makedirs(os.path.join("uploads", folder), exist_ok=True)
+    filename = f"{uuid.uuid4().hex}{extension}"
+    filepath = os.path.join("uploads", folder, filename)
+    try:
+        with open(filepath, "xb") as destination:
+            destination.write(data)
+    except OSError:
+        raise HTTPException(status_code=500, detail="Impossible d'enregistrer le fichier.")
     return {"url": f"/uploads/{folder}/{filename}"}
 
 # ============================================================
