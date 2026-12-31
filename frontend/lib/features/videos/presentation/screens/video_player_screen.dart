@@ -8,7 +8,6 @@ import 'package:video_player/video_player.dart';
 import '../..../../../../auth/providers/auth_provider.dart';
 import '../../../../../core/constants/app_colors.dart';
 import '../../../../../core/network/api_client.dart';
-import '../..../../../../auth/providers/auth_provider.dart';
 import '../../data/models/comment_model.dart';
 import '../../data/repositories/video_player_repository.dart';
 import '../providers/video_player_provider.dart';
