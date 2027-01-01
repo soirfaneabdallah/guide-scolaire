@@ -121,20 +121,39 @@ async def lifespan(app: FastAPI):
     finally:
         db.close()
 
-    # 2. Lancer le job de cleanup du cache vidéo
+    # 2. Lancer le nettoyage périodique du cache temporaire.
     cleanup_task = asyncio.create_task(_cleanup_video_cache_periodically())
-    logger.info("🧹 Job de cleanup du cache vidéo démarré (toutes les 30 min)")
+    logger.info("🧹 Nettoyage du cache temporaire démarré.")
+
+    # 3. Consommer la file persistante dans le même conteneur que l'API.
+    # Cela garantit que le worker et le serveur de streaming voient le même
+    # stockage local. Les jobs restent durables en base et sont récupérés
+    # après un redémarrage.
+    video_worker_task = None
+    if settings.VIDEO_WORKER_ENABLED:
+        from .workers.video_worker import run_worker
+
+        video_worker_task = asyncio.create_task(
+            run_worker(),
+            name="durable-video-worker",
+        )
+        logger.info("🎬 Worker vidéo durable démarré dans le processus backend.")
 
     yield
 
     # ---------- ARRÊT ----------
     logger.info("🛑 Arrêt du backend")
 
-    cleanup_task.cancel()
-    try:
-        await cleanup_task
-    except asyncio.CancelledError:
-        pass
+    tasks = [cleanup_task]
+    if video_worker_task is not None:
+        tasks.append(video_worker_task)
+    for task in tasks:
+        task.cancel()
+    for task in tasks:
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
 
     logger.info("✅ Arrêt propre terminé")
 
