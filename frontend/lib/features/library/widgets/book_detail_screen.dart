@@ -31,6 +31,9 @@ class _BookDetailScreenState extends State<BookDetailScreen>
   int? _replyingTo;
   bool _isLiked = false;
   bool _isSubmitting = false;
+  String? _pdfPlaybackToken;
+  DateTime? _pdfPlaybackTokenExpiresAt;
+  bool _isLoadingPdfToken = false;
   final Map<int, bool> _commentLikes = {};
   final Set<int> _collapsedThreads = {};
 
@@ -43,6 +46,9 @@ class _BookDetailScreenState extends State<BookDetailScreen>
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadComments();
+      if (widget.book.fileUrl != null && widget.book.fileUrl!.trim().isNotEmpty) {
+        _preparePdfPlaybackToken();
+      }
     });
   }
 
@@ -888,6 +894,37 @@ class _BookDetailScreenState extends State<BookDetailScreen>
     }
   }
 
+  Future<void> _preparePdfPlaybackToken() async {
+    if (_isLoadingPdfToken) return;
+    final apiClient = widget.provider.apiClient;
+    if (apiClient == null) return;
+
+    _isLoadingPdfToken = true;
+    try {
+      final response = await apiClient.dio.post(
+        '/books/${widget.book.id}/playback-token',
+      );
+      final token = response.data['token'] as String?;
+      final expiresIn = (response.data['expires_in'] as num?)?.toInt() ?? 0;
+      if (!mounted || token == null || token.isEmpty || expiresIn <= 0) return;
+      setState(() {
+        _pdfPlaybackToken = token;
+        _pdfPlaybackTokenExpiresAt =
+            DateTime.now().add(Duration(seconds: expiresIn));
+      });
+    } catch (e) {
+      debugPrint('[BookDetail] Jeton PDF indisponible : $e');
+      if (mounted) {
+        setState(() {
+          _pdfPlaybackToken = null;
+          _pdfPlaybackTokenExpiresAt = null;
+        });
+      }
+    } finally {
+      _isLoadingPdfToken = false;
+    }
+  }
+
   Future<void> _openPDF(String url) async {
     try {
       final rawUrl = url.trim();
@@ -902,22 +939,48 @@ class _BookDetailScreenState extends State<BookDetailScreen>
         return;
       }
 
-      // Les fichiers peuvent être enregistrés avec une URL absolue ou
-      // un chemin relatif renvoyé par l'API.
       final apiClient = widget.provider.apiClient;
       if (apiClient == null) {
         _showMessage('Le service de documents n’est pas configuré.', isError: true);
         return;
       }
-      final uri = apiClient.resolveServerUri(rawUrl);
+
+      final isPrivateBookPdf =
+          parsedUri.path.startsWith('/books/files/') ||
+          parsedUri.path.startsWith('/uploads/pdfs/');
+
+      late final Uri uri;
+      if (isPrivateBookPdf) {
+        final expiresAt = _pdfPlaybackTokenExpiresAt;
+        if (_pdfPlaybackToken == null ||
+            expiresAt == null ||
+            expiresAt.isBefore(DateTime.now().add(const Duration(seconds: 30)))) {
+          await _preparePdfPlaybackToken();
+        }
+
+        final mediaToken = _pdfPlaybackToken;
+        if (mediaToken == null || mediaToken.isEmpty) {
+          _showMessage(
+            'Impossible de sécuriser l’accès au document. Réessaie.',
+            isError: true,
+          );
+          return;
+        }
+
+        uri = apiClient.buildApiUri(
+          'books/${widget.book.id}/file',
+          queryParameters: {'token': mediaToken},
+        );
+      } else {
+        // External documents remain external; they do not receive account JWTs.
+        uri = apiClient.resolveServerUri(rawUrl);
+      }
 
       if (uri.scheme != 'http' && uri.scheme != 'https') {
         _showMessage('Adresse du document non prise en charge.', isError: true);
         return;
       }
 
-      // Ne pas bloquer l'ouverture sur canLaunchUrl : sur Flutter Web,
-      // cette vérification peut renvoyer false même pour une URL HTTP valide.
       final opened = await launchUrl(
         uri,
         mode: LaunchMode.platformDefault,
@@ -925,7 +988,10 @@ class _BookDetailScreenState extends State<BookDetailScreen>
       );
 
       if (!opened) {
-        _showMessage('Le navigateur n’a pas pu ouvrir le document.', isError: true);
+        _showMessage(
+          'Le navigateur n’a pas pu ouvrir le document. Autorise les fenêtres contextuelles puis réessaie.',
+          isError: true,
+        );
       }
     } catch (e) {
       _showMessage('Erreur lors de l’ouverture du document : $e', isError: true);
