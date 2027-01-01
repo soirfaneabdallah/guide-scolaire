@@ -13,6 +13,7 @@ class VideoQuotaReservation(Base):
     __tablename__ = "video_quota_reservations"
     __table_args__ = (
         UniqueConstraint("job_id", name="uq_video_quota_reservation_job"),
+        UniqueConstraint("user_id", "idempotency_key", name="uq_video_quota_reservation_idempotency"),
     )
 
     id = Column(Integer, primary_key=True, index=True)
@@ -24,6 +25,7 @@ class VideoQuotaReservation(Base):
     )
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
     reserved_seconds = Column(Integer, nullable=False)
+    idempotency_key = Column(String(128), nullable=True)
     status = Column(String(20), nullable=False, default="reserved", index=True)
 
     # Record the quota periods in which this reservation was booked so a
