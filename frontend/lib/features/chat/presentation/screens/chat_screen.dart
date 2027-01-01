@@ -29,18 +29,14 @@ class _ChatScreenState extends State<ChatScreen> {
   void initState() {
     super.initState();
     _scrollToBottom();
-  }
 
-  @override
-  void didUpdateWidget(ChatScreen oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.initialQuestion != null &&
-        widget.initialQuestion != oldWidget.initialQuestion) {
-      Future.microtask(() {
-        final provider = context.read<ChatProvider>();
-        if (provider.messages.length == 1) {
-          provider.sendMessage(widget.initialQuestion!);
-        }
+    final initialQuestion = widget.initialQuestion?.trim();
+    if (initialQuestion != null && initialQuestion.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        context.read<ChatProvider>().sendInitialQuestion(initialQuestion).then((_) {
+          if (mounted) _scrollToBottom();
+        });
       });
     }
   }

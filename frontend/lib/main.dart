@@ -13,6 +13,7 @@ import 'features/auth/providers/auth_provider.dart';
 import 'features/chat/presentation/providers/chat_provider.dart';
 import 'features/chat/repositories/chat_repository.dart';
 import 'features/dashboard/providers/dashboard_provider.dart';
+import 'features/exercises/providers/exercices_provider.dart';
 import 'features/library/providers/library_provider.dart';
 import 'features/settings/providers/settings_provider.dart';
 import 'features/home/presentation/screens/home_screen.dart';
@@ -71,6 +72,9 @@ class _MyAppState extends State<MyApp> {
         ),
         ChangeNotifierProvider(
           create: (context) => LibraryProvider(apiClient: apiClient),
+        ),
+        ChangeNotifierProvider<ExercicesProvider>(
+          create: (_) => ExercicesProvider(apiClient: apiClient),
         ),
         ChangeNotifierProxyProvider2<AuthProvider, DashboardProvider, ChatProvider>(
           create: (context) {

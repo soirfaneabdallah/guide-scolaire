@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
 from typing import Optional, List, Dict, Any
 import logging
+import os
 import time
 import traceback
 
@@ -121,11 +122,15 @@ async def ask_question(
         processing_time = 0
 
         # ✅ 4. Décider si on utilise l'agent ou le LLM simple
-        use_agent = should_use_agent(request.question, request.level)
-        
-        logger.info(f"📌 Question: {request.question[:50]}...")
-        logger.info(f"📚 Niveau: {request.level}")
-        logger.info(f"🤖 Utiliser l'agent: {use_agent}")
+        agent_enabled = os.getenv("ENABLE_PEDAGOGICAL_AGENT", "false").strip().lower() in {"1", "true", "yes", "on"}
+        use_agent = agent_enabled and should_use_agent(request.question, request.level)
+
+        logger.info(
+            "Message pédagogique reçu (niveau=%s, subject_id=%s, agent=%s).",
+            request.level,
+            subject.id,
+            use_agent,
+        )
         
         if use_agent:
             # ✅ UTILISER L'AGENT AVEC CONTEXTE

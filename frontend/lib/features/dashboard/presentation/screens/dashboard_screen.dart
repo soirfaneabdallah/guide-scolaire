@@ -102,7 +102,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     // Exercices
     if (provider.selectedIndex == 2) {
       return ChangeNotifierProvider(
-        create: (_) => ExercicesProvider(),
+        create: (_) => ExercicesProvider(apiClient: context.read<ApiClient>()),
         child: const ExercicesScreen(),
       );
     }

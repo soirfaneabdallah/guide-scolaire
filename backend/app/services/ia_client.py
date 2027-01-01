@@ -9,6 +9,8 @@ from typing import Dict, Any, Optional, List
 
 from ..core.config import settings
 
+INTERNAL_IA_HEADERS = {"X-IA-Service-Token": settings.IA_SERVICE_INTERNAL_TOKEN}
+
 logger = logging.getLogger(__name__)
 
 
@@ -65,7 +67,7 @@ class IAClient:
         try:
             timeout = httpx.Timeout(self.timeout, connect=8.0, pool=8.0)
             async with httpx.AsyncClient(timeout=timeout) as client:
-                response = await client.post(url, json=payload)
+                response = await client.post(url, json=payload, headers=INTERNAL_IA_HEADERS)
                 response.raise_for_status()
                 data = response.json()
 
@@ -134,7 +136,7 @@ class IAClient:
 
         try:
             async with httpx.AsyncClient(timeout=self.timeout) as client:
-                response = await client.post(url, json=payload)
+                response = await client.post(url, json=payload, headers=INTERNAL_IA_HEADERS)
                 response.raise_for_status()
                 data = response.json()
             if not isinstance(data, dict) or not data.get("system_prompt") or not data.get("user_prompt"):
@@ -156,7 +158,7 @@ class IAClient:
         
         try:
             async with httpx.AsyncClient(timeout=10.0) as client:
-                response = await client.get(url)
+                response = await client.get(url, headers=INTERNAL_IA_HEADERS)
                 
                 if response.status_code != 200:
                     return {"status": "error", "detail": "Service IA non disponible"}
@@ -175,7 +177,7 @@ class IAClient:
         
         try:
             async with httpx.AsyncClient(timeout=10.0) as client:
-                response = await client.get(url)
+                response = await client.get(url, headers=INTERNAL_IA_HEADERS)
                 
                 if response.status_code != 200:
                     return {"status": "error", "detail": "Service IA non disponible"}

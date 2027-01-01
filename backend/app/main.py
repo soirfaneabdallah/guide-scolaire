@@ -22,6 +22,7 @@ from .api.v1.routes.books import router as books_router
 from .api.v1.routes.agent import router as agent_router
 from .api.v1.routes.videos import router as videos_router
 from .api.v1.routes.video_comments import router as video_comments_router
+from .api.v1.routes.exercises import router as exercises_router
 from .repositories.subject_repository import SubjectRepository
 from .models import *  # noqa: F401,F403
 
@@ -221,6 +222,7 @@ app.include_router(books_router, prefix="/api/v1")
 app.include_router(agent_router, prefix="/api/v1", tags=["Agent"])
 app.include_router(videos_router, prefix="/api/v1", tags=["Videos"])
 app.include_router(video_comments_router, prefix="/api/v1", tags=["Video Comments"])
+app.include_router(exercises_router, prefix="/api/v1", tags=["Exercices pédagogiques"])
 
 # ============================================================
 # ENDPOINTS DE BASE
@@ -277,7 +279,8 @@ async def ready():
         timeout = httpx.Timeout(5.0, connect=2.0)
         async with httpx.AsyncClient(timeout=timeout) as client:
             response = await client.get(
-                f"{'http://' + settings.IA_SERVICE_HOSTPORT if settings.IA_SERVICE_HOSTPORT else settings.IA_SERVICE_URL.rstrip('/')}/ready"
+                f"{'http://' + settings.IA_SERVICE_HOSTPORT if settings.IA_SERVICE_HOSTPORT else settings.IA_SERVICE_URL.rstrip('/')}/ready",
+                headers={"X-IA-Service-Token": settings.IA_SERVICE_INTERNAL_TOKEN},
             )
             response.raise_for_status()
         checks["ai_service"] = "ok"

@@ -1,99 +1,201 @@
-// frontend/lib/features/exercices/providers/exercices_provider.dart
+import 'dart:math';
 
-import 'package:flutter/material.dart';
+import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
+
+import '../../../core/network/api_client.dart';
 import '../data/models/exercice.dart';
 
 class ExercicesProvider extends ChangeNotifier {
-  // Données
+  ExercicesProvider({required ApiClient apiClient}) : _apiClient = apiClient;
+
+  final ApiClient _apiClient;
+
   List<Exercice> _allExercices = [];
   List<Exercice> _filteredExercices = [];
-
-  // Filtres
   String _selectedSubject = 'Toutes';
   String _selectedLevel = 'Tous';
   String _selectedDifficulty = 'Toutes';
   String _searchQuery = '';
+  bool _isLoading = false;
+  String? _errorMessage;
 
-  // État
-  Exercice? _selectedExercice;
-  bool _isLoading = true;
-
-  // Getters
-  List<Exercice> get exercices => _filteredExercices;
-  List<Exercice> get allExercices => _allExercices;
-  Exercice? get selectedExercice => _selectedExercice;
+  List<Exercice> get exercices => List.unmodifiable(_filteredExercices);
+  List<Exercice> get allExercices => List.unmodifiable(_allExercices);
   bool get isLoading => _isLoading;
   bool get hasExercices => _filteredExercices.isNotEmpty;
-
+  String? get errorMessage => _errorMessage;
   String get selectedSubject => _selectedSubject;
   String get selectedLevel => _selectedLevel;
   String get selectedDifficulty => _selectedDifficulty;
   String get searchQuery => _searchQuery;
 
-  // Statistiques
   int get totalExercices => _allExercices.length;
-  int get completedExercices =>
-      _allExercices.where((e) => e.isCompleted).length;
-  int get inProgressExercices =>
-      _allExercices.where((e) => e.status == ExerciceStatus.in_progress).length;
-  double get completionRate =>
-      totalExercices > 0 ? completedExercices / totalExercices : 0;
+  int get completedExercices => _allExercices.where((item) => item.isCompleted).length;
+  int get inProgressExercices => _allExercices.where((item) => item.status == ExerciceStatus.in_progress).length;
+  double get completionRate => totalExercices == 0 ? 0 : completedExercices / totalExercices;
 
-  // Options de filtrage
   List<String> get subjects {
-    final subjects = _allExercices.map((e) => e.subject).toSet().toList();
-    subjects.sort();
-    return ['Toutes', ...subjects];
+    final values = _allExercices.map((item) => item.subject).where((item) => item.isNotEmpty).toSet().toList()..sort();
+    return ['Toutes', ...values];
   }
 
   List<String> get levels {
-    final levels = _allExercices.map((e) => e.level).toSet().toList();
-    levels.sort((a, b) {
-      final order = ['6ème', '5ème', '4ème', '3ème', 'Seconde', 'Première', 'Terminale'];
-      return order.indexOf(a).compareTo(order.indexOf(b));
+    final values = _allExercices.map((item) => item.level).where((item) => item.isNotEmpty).toSet().toList();
+    const order = ['6ème', '5ème', '4ème', '3ème', 'Seconde', 'Première', 'Terminale'];
+    values.sort((a, b) {
+      final ai = order.indexOf(a);
+      final bi = order.indexOf(b);
+      if (ai < 0 && bi < 0) return a.compareTo(b);
+      if (ai < 0) return 1;
+      if (bi < 0) return -1;
+      return ai.compareTo(bi);
     });
-    return ['Tous', ...levels];
+    return ['Tous', ...values];
   }
 
-  List<String> get difficulties => ['Toutes', 'Facile', 'Moyen', 'Difficile'];
+  List<String> get difficulties => const ['Toutes', 'Facile', 'Moyen', 'Difficile'];
 
-  // ===== Initialisation =====
-  Future<void> loadExercices() async {
+  Future<void> loadExercices({
+    int? subjectId,
+    String? level,
+    bool includeDrafts = false,
+  }) async {
+    if (_isLoading) return;
     _isLoading = true;
+    _errorMessage = null;
     notifyListeners();
 
     try {
-      // TODO: Appel API pour récupérer les exercices
-      // Pour l'instant, données simulées
-      await Future.delayed(const Duration(seconds: 1));
-      _allExercices = _getMockExercices();
-      _applyFilters();
-    } catch (e) {
-      debugPrint('Erreur lors du chargement des exercices: $e');
+      final query = <String, dynamic>{};
+      if (subjectId != null) query['subject_id'] = subjectId;
+      if (level != null && level.trim().isNotEmpty) query['level'] = level.trim();
+      if (includeDrafts) query['include_drafts'] = true;
+      query['limit'] = 100;
+
+      final response = await _apiClient.get('/exercises', queryParameters: query);
+      final data = response.data;
+      final rawItems = data is Map ? data['items'] : data;
+      if (rawItems is! List) {
+        throw const FormatException('Le serveur a retourné une liste d’exercices invalide.');
+      }
+      _allExercices = rawItems
+          .whereType<Map>()
+          .map((item) => Exercice.fromJson(Map<String, dynamic>.from(item)))
+          .where((item) => item.id.isNotEmpty)
+          .toList();
+      _applyFilters(notify: false);
+    } catch (error, stackTrace) {
+      debugPrint('Échec du chargement des exercices: $error\n$stackTrace');
+      _errorMessage = _friendlyError(error);
+      _allExercices = [];
+      _filteredExercices = [];
     } finally {
       _isLoading = false;
       notifyListeners();
     }
   }
 
-  // ===== Filtres =====
-  void setSubject(String subject) {
-    _selectedSubject = subject;
+  static String createSubmissionKey() {
+    final random = Random.secure();
+    final bytes = List<int>.generate(16, (_) => random.nextInt(256));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    final hex = bytes.map((value) => value.toRadixString(16).padLeft(2, '0')).join();
+    return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
+  }
+
+  Future<ExerciseAttemptResult> submitAnswer({
+    required String exerciseId,
+    required String answer,
+    String? submissionKey,
+  }) async {
+    final trimmed = answer.trim();
+    if (trimmed.isEmpty) {
+      throw ArgumentError('Saisissez une réponse avant de valider.');
+    }
+
+    final idempotencyKey = submissionKey ?? createSubmissionKey();
+
+    final response = await _apiClient.post(
+      '/exercises/$exerciseId/attempts',
+      data: {
+        'answer': trimmed,
+        'submission_key': idempotencyKey,
+      },
+    );
+    if (response.data is! Map) {
+      throw const FormatException('La correction reçue est invalide.');
+    }
+
+    final result = ExerciseAttemptResult.fromJson(
+      Map<String, dynamic>.from(response.data as Map),
+    );
+    final index = _allExercices.indexWhere((item) => item.id == exerciseId);
+    if (index >= 0) {
+      final current = _allExercices[index];
+      final mastered = result.isCorrect == true || current.isCompleted;
+      _allExercices[index] = current.copyWith(
+        attemptCount: current.attemptCount + 1,
+        isCompleted: mastered,
+        lastScorePercent: result.scorePercent,
+        status: mastered
+            ? ExerciceStatus.completed
+            : ExerciceStatus.in_progress,
+      );
+      _applyFilters(notify: false);
+      notifyListeners();
+    }
+    return result;
+  }
+
+  Future<List<ExerciseAttemptResult>> loadMyAttempts(String exerciseId) async {
+    final response = await _apiClient.get(
+      '/exercises/attempts/me',
+      queryParameters: {'exercise_id': exerciseId, 'limit': 20},
+    );
+    final data = response.data;
+    final rawItems = data is Map ? data['items'] : null;
+    if (rawItems is! List) {
+      throw const FormatException('L’historique des tentatives est invalide.');
+    }
+    return rawItems
+        .whereType<Map>()
+        .map((item) => ExerciseAttemptResult.fromJson(
+              Map<String, dynamic>.from(item),
+            ))
+        .toList();
+  }
+
+  String _friendlyError(Object error) {
+    if (error is DioException) {
+      final status = error.response?.statusCode;
+      if (status == 401) return 'Votre session a expiré. Connectez-vous à nouveau.';
+      if (status == 503) return 'Le service pédagogique est temporairement indisponible.';
+      if (status == 404) return 'Le service des exercices n’est pas disponible sur ce serveur.';
+      if (error.response == null) return 'Impossible de joindre le serveur. Vérifiez votre connexion.';
+    }
+    if (error is FormatException) return error.message;
+    return 'Les exercices n’ont pas pu être chargés. Réessayez.';
+  }
+
+  void setSubject(String value) {
+    _selectedSubject = value;
     _applyFilters();
   }
 
-  void setLevel(String level) {
-    _selectedLevel = level;
+  void setLevel(String value) {
+    _selectedLevel = value;
     _applyFilters();
   }
 
-  void setDifficulty(String difficulty) {
-    _selectedDifficulty = difficulty;
+  void setDifficulty(String value) {
+    _selectedDifficulty = value;
     _applyFilters();
   }
 
-  void setSearchQuery(String query) {
-    _searchQuery = query;
+  void setSearchQuery(String value) {
+    _searchQuery = value;
     _applyFilters();
   }
 
@@ -105,178 +207,26 @@ class ExercicesProvider extends ChangeNotifier {
     _applyFilters();
   }
 
-  void _applyFilters() {
-    _filteredExercices = _allExercices.where((exercice) {
-      // Filtre matière
-      if (_selectedSubject != 'Toutes' && exercice.subject != _selectedSubject) {
-        return false;
-      }
-
-      // Filtre niveau
-      if (_selectedLevel != 'Tous' && exercice.level != _selectedLevel) {
-        return false;
-      }
-
-      // Filtre difficulté
-      if (_selectedDifficulty != 'Toutes' &&
-          exercice.difficultyLabel != _selectedDifficulty) {
-        return false;
-      }
-
-      // Filtre recherche
+  void _applyFilters({bool notify = true}) {
+    _filteredExercices = _allExercices.where((exercise) {
+      if (_selectedSubject != 'Toutes' && exercise.subject != _selectedSubject) return false;
+      if (_selectedLevel != 'Tous' && exercise.level != _selectedLevel) return false;
+      if (_selectedDifficulty != 'Toutes' && exercise.difficultyLabel != _selectedDifficulty) return false;
       if (_searchQuery.isNotEmpty) {
         final query = _searchQuery.toLowerCase();
-        final titleMatch = exercice.title.toLowerCase().contains(query);
-        final descMatch = exercice.description.toLowerCase().contains(query);
-        final subjectMatch = exercice.subject.toLowerCase().contains(query);
-        if (!titleMatch && !descMatch && !subjectMatch) {
-          return false;
-        }
+        final matches = exercise.title.toLowerCase().contains(query) ||
+            exercise.description.toLowerCase().contains(query) ||
+            exercise.subject.toLowerCase().contains(query) ||
+            exercise.question.toLowerCase().contains(query);
+        if (!matches) return false;
       }
-
       return true;
-    }).toList();
-
-    // Trier par statut (en cours d'abord)
-    _filteredExercices.sort((a, b) {
-      if (a.status == ExerciceStatus.in_progress && b.status != ExerciceStatus.in_progress) {
-        return -1;
-      }
-      if (b.status == ExerciceStatus.in_progress && a.status != ExerciceStatus.in_progress) {
-        return 1;
-      }
-      return 0;
-    });
-
-    notifyListeners();
-  }
-
-  // ===== Sélection =====
-  void selectExercice(String id) {
-    _selectedExercice = _allExercices.firstWhere(
-      (e) => e.id == id,
-      orElse: () => throw Exception('Exercice non trouvé'),
-    );
-    notifyListeners();
-  }
-
-  void clearSelectedExercice() {
-    _selectedExercice = null;
-    notifyListeners();
-  }
-
-  // ===== Données simulées =====
-  List<Exercice> _getMockExercices() {
-    return [
-      Exercice(
-        id: '1',
-        title: 'Résolution d\'équation du premier degré',
-        subject: 'Mathématiques',
-        subjectSlug: 'mathematiques',
-        description:
-            'Résoudre des équations du type ax + b = c. Exercice d\'algèbre de base.',
-        question:
-            'Résoudre les équations suivantes :\n1) 2x + 3 = 7\n2) 5x - 2 = 13\n3) 3x + 4 = 2x - 1',
-        correction: '1) x = 2\n2) x = 3\n3) x = -5',
-        hints: ['Isole le terme en x', 'Pense à équilibrer les deux membres'],
-        difficulty: ExerciceDifficulty.easy,
-        level: '4ème',
-        points: 10,
-        timeLimit: 300,
-        status: ExerciceStatus.in_progress,
-      ),
-      Exercice(
-        id: '2',
-        title: 'Théorème de Pythagore',
-        subject: 'Mathématiques',
-        subjectSlug: 'mathematiques',
-        description:
-            'Utiliser le théorème de Pythagore pour calculer des longueurs dans un triangle rectangle.',
-        question:
-            'Dans un triangle rectangle ABC, rectangle en A, AB = 3 cm et AC = 4 cm.\nCalculer la longueur BC.',
-        correction: 'BC = 5 cm (3² + 4² = 9 + 16 = 25, √25 = 5)',
-        hints: ['Utilise la formule a² + b² = c²', 'Identifie l\'hypoténuse'],
-        difficulty: ExerciceDifficulty.easy,
-        level: '4ème',
-        points: 15,
-        timeLimit: 360,
-        isCompleted: true,
-        status: ExerciceStatus.completed,
-        successRate: 0.85,
-        lastAttempt: DateTime.now().subtract(const Duration(days: 2)),
-      ),
-      Exercice(
-        id: '3',
-        title: 'Conjugaison des verbes du premier groupe',
-        subject: 'Français',
-        subjectSlug: 'francais',
-        description:
-            'Conjuguer les verbes du premier groupe aux temps de l\'indicatif.',
-        question:
-            'Conjuguez le verbe "manger" au passé composé, à toutes les personnes.',
-        correction: 'j\'ai mangé, tu as mangé, il/elle/on a mangé...',
-        hints: ['N\'oublie pas l\'auxiliaire avoir', 'Le participe passé se termine par -é'],
-        difficulty: ExerciceDifficulty.medium,
-        level: '5ème',
-        points: 20,
-        timeLimit: 480,
-        status: ExerciceStatus.not_started,
-      ),
-      Exercice(
-        id: '4',
-        title: 'Loi d\'Ohm',
-        subject: 'Physique-Chimie',
-        subjectSlug: 'physique',
-        description: 'Application de la loi d\'Ohm dans un circuit électrique.',
-        question:
-            'Un circuit électrique contient une résistance de 220 Ω traversée par un courant de 0,5 A.\nQuelle est la tension aux bornes de la résistance ?',
-        correction: 'U = R × I = 220 × 0,5 = 110 V',
-        hints: ['Utilise la formule U = R × I', 'Les unités doivent être cohérentes'],
-        difficulty: ExerciceDifficulty.medium,
-        level: '3ème',
-        points: 20,
-        timeLimit: 420,
-        status: ExerciceStatus.in_progress,
-      ),
-      Exercice(
-        id: '5',
-        title: 'Analyser une phrase complexe',
-        subject: 'Français',
-        subjectSlug: 'francais',
-        description: 'Identifier les propositions dans une phrase complexe.',
-        question:
-            'Analyse la phrase suivante :\n"Le chat que j\'ai adopté est très joueur et il aime courir dans le jardin."',
-        correction: 'Phrase complexe avec 3 propositions...',
-        hints: ['Identifie les verbes conjugués', 'Les propositions sont reliées par des connecteurs'],
-        difficulty: ExerciceDifficulty.hard,
-        level: 'Seconde',
-        points: 30,
-        timeLimit: 600,
-        status: ExerciceStatus.not_started,
-      ),
-      Exercice(
-        id: '6',
-        title: 'La digestion',
-        subject: 'SVT',
-        subjectSlug: 'svt',
-        description: 'Comprendre le processus de digestion des aliments.',
-        question:
-            'Décris le trajet des aliments dans le tube digestif et les principales étapes de la digestion.',
-        correction:
-            'Le trajet des aliments commence par la bouche, puis le pharynx, l\'œsophage, l\'estomac...',
-        hints: [
-          'Commence par la bouche',
-          'Il y a plusieurs organes impliqués',
-        ],
-        difficulty: ExerciceDifficulty.medium,
-        level: '5ème',
-        points: 15,
-        timeLimit: 360,
-        isCompleted: true,
-        status: ExerciceStatus.completed,
-        successRate: 0.75,
-        lastAttempt: DateTime.now().subtract(const Duration(days: 1)),
-      ),
-    ];
+    }).toList()
+      ..sort((a, b) {
+        if (a.status == ExerciceStatus.in_progress && b.status != ExerciceStatus.in_progress) return -1;
+        if (b.status == ExerciceStatus.in_progress && a.status != ExerciceStatus.in_progress) return 1;
+        return a.title.compareTo(b.title);
+      });
+    if (notify) notifyListeners();
   }
 }

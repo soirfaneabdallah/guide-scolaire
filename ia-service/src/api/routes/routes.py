@@ -8,11 +8,12 @@ import os
 import re
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from src.prompts import build_prompt, build_video_prompt
 from src.services.llm.ollama_client import OllamaClient
+from src.api.security import require_internal_service_token
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -77,7 +78,7 @@ def _video_intent(question: str) -> dict:
     }
 
 
-@router.post("/ask", response_model=AskResponse)
+@router.post("/ask", response_model=AskResponse, dependencies=[Depends(require_internal_service_token)])
 async def ask(request: AskRequest):
     """Answer a learner with the configured Ollama model.
 
@@ -141,7 +142,7 @@ async def ask(request: AskRequest):
     )
 
 
-@router.post("/video_prompt")
+@router.post("/video_prompt", dependencies=[Depends(require_internal_service_token)])
 async def generate_video_prompt(request: VideoRequest):
     """Build the educational prompt passed to the video-script generator."""
     system_prompt, user_prompt = build_video_prompt(
@@ -161,12 +162,12 @@ async def generate_video_prompt(request: VideoRequest):
     }
 
 
-@router.get("/test")
+@router.get("/test", dependencies=[Depends(require_internal_service_token)])
 async def test():
     return {"message": "API IA opérationnelle"}
 
 
-@router.get("/status")
+@router.get("/status", dependencies=[Depends(require_internal_service_token)])
 async def status():
     """Readiness and configured model status."""
     llm = OllamaClient()
@@ -179,13 +180,13 @@ async def status():
     }
 
 
-@router.get("/health")
+@router.get("/health", dependencies=[Depends(require_internal_service_token)])
 async def health():
     """Liveness probe: the IA API process is running."""
     return {"status": "ok", "service": "ia-service"}
 
 
-@router.get("/ready")
+@router.get("/ready", dependencies=[Depends(require_internal_service_token)])
 async def ready():
     """Readiness probe: the API and configured model are usable."""
     llm = OllamaClient()
@@ -197,7 +198,7 @@ async def ready():
     return {"status": "ready", "provider": llm.PROVIDER, "model": llm.active_model}
 
 
-@router.post("/clear")
+@router.post("/clear", dependencies=[Depends(require_internal_service_token)])
 async def clear_session(request: dict):
     """Compatibility endpoint; conversation state is persisted by the backend."""
     session_id = str(request.get("session_id") or "").strip()
@@ -207,7 +208,7 @@ async def clear_session(request: dict):
     }
 
 
-@router.post("/rag/search")
+@router.post("/rag/search", dependencies=[Depends(require_internal_service_token)])
 async def rag_search(request: dict):
     """Fail closed until a curated, indexed and source-attributed corpus exists."""
     query = str(request.get("query") or "").strip()

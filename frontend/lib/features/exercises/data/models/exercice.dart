@@ -1,30 +1,14 @@
-// frontend/lib/features/exercices/data/models/exercice.dart
-import 'package:flutter/material.dart'; 
+import 'package:flutter/material.dart';
+
 enum ExerciceDifficulty { easy, medium, hard }
 enum ExerciceStatus { not_started, in_progress, completed, failed }
 
 class Exercice {
-  final String id;
-  final String title;
-  final String subject;      // Maths, Français, etc.
-  final String subjectSlug;
-  final String description;
-  final String question;
-  final String? correction;
-  final List<String>? hints;
-  final ExerciceDifficulty difficulty;
-  final String level;        // 6ème, 5ème, 4ème, 3ème, Seconde, Première, Terminale
-  final int points;
-  final int timeLimit;       // en secondes
-  final bool isCompleted;
-  final double? successRate;
-  final DateTime? lastAttempt;
-  final ExerciceStatus status;
-
-  Exercice({
+  const Exercice({
     required this.id,
     required this.title,
     required this.subject,
+    required this.subjectId,
     required this.subjectSlug,
     required this.description,
     required this.question,
@@ -34,96 +18,112 @@ class Exercice {
     required this.level,
     required this.points,
     required this.timeLimit,
+    this.answerType = 'short_text',
+    this.choices = const [],
+    this.attemptCount = 0,
     this.isCompleted = false,
     this.successRate,
+    this.lastScorePercent,
     this.lastAttempt,
     this.status = ExerciceStatus.not_started,
   });
 
+  final String id;
+  final String title;
+  final String subject;
+  final int subjectId;
+  final String subjectSlug;
+  final String description;
+  final String question;
+  final String? correction;
+  final List<String>? hints;
+  final ExerciceDifficulty difficulty;
+  final String level;
+  final int points;
+  final int timeLimit;
+  final String answerType;
+  final List<String> choices;
+  final int attemptCount;
+  final bool isCompleted;
+  final double? successRate;
+  final double? lastScorePercent;
+  final DateTime? lastAttempt;
+  final ExerciceStatus status;
+
   factory Exercice.fromJson(Map<String, dynamic> json) {
+    final rawDifficulty = (json['difficulty'] ?? 'medium').toString();
+    final rawStatus = (json['status'] ?? 'not_started').toString();
+    final hints = json['hints'];
+    final choices = json['choices'];
+
     return Exercice(
-      id: json['id']?.toString() ?? '',
-      title: json['title'] ?? '',
-      subject: json['subject'] ?? '',
-      subjectSlug: json['subject_slug'] ?? '',
-      description: json['description'] ?? '',
-      question: json['question'] ?? '',
-      correction: json['correction'],
-      hints: json['hints'] != null ? List<String>.from(json['hints']) : null,
+      id: (json['id'] ?? '').toString(),
+      title: (json['title'] ?? '').toString(),
+      subject: (json['subject'] ?? '').toString(),
+      subjectId: _asInt(json['subject_id'], 0),
+      subjectSlug: (json['subject_slug'] ?? '').toString(),
+      description: (json['description'] ?? '').toString(),
+      question: (json['question'] ?? '').toString(),
+      correction: json['correction']?.toString(),
+      hints: hints is List ? hints.map((item) => item.toString()).toList() : null,
       difficulty: ExerciceDifficulty.values.firstWhere(
-        (d) => d.toString().split('.').last == json['difficulty'],
+        (value) => value.name == rawDifficulty,
         orElse: () => ExerciceDifficulty.medium,
       ),
-      level: json['level'] ?? '',
-      points: json['points'] ?? 0,
-      timeLimit: json['time_limit'] ?? 0,
-      isCompleted: json['is_completed'] ?? false,
-      successRate: json['success_rate']?.toDouble(),
-      lastAttempt: json['last_attempt'] != null
-          ? DateTime.parse(json['last_attempt'])
-          : null,
+      level: (json['level'] ?? '').toString(),
+      points: _asInt(json['points'], 0),
+      timeLimit: _asInt(json['time_limit'], 0),
+      answerType: (json['answer_type'] ?? 'short_text').toString(),
+      choices: choices is List ? choices.map((item) => item.toString()).toList() : const [],
+      attemptCount: _asInt(json['attempt_count'], 0),
+      isCompleted: json['is_completed'] == true,
+      successRate: _asDouble(json['success_rate']),
+      lastScorePercent: _asDouble(json['last_score_percent']),
+      lastAttempt: DateTime.tryParse((json['last_attempt'] ?? '').toString()),
       status: ExerciceStatus.values.firstWhere(
-        (s) => s.toString().split('.').last == json['status'],
+        (value) => value.name == rawStatus,
         orElse: () => ExerciceStatus.not_started,
       ),
     );
   }
 
-  Map<String, dynamic> toJson() {
-    return {
-      'id': id,
-      'title': title,
-      'subject': subject,
-      'subject_slug': subjectSlug,
-      'description': description,
-      'question': question,
-      'correction': correction,
-      'hints': hints,
-      'difficulty': difficulty.toString().split('.').last,
-      'level': level,
-      'points': points,
-      'time_limit': timeLimit,
-      'is_completed': isCompleted,
-      'success_rate': successRate,
-      'last_attempt': lastAttempt?.toIso8601String(),
-      'status': status.toString().split('.').last,
-    };
+  static int _asInt(dynamic value, int fallback) {
+    if (value is int) return value;
+    return int.tryParse(value?.toString() ?? '') ?? fallback;
+  }
+
+  static double? _asDouble(dynamic value) {
+    if (value is num) return value.toDouble();
+    return double.tryParse(value?.toString() ?? '');
   }
 
   Exercice copyWith({
-    String? id,
-    String? title,
-    String? subject,
-    String? subjectSlug,
-    String? description,
-    String? question,
-    String? correction,
-    List<String>? hints,
-    ExerciceDifficulty? difficulty,
-    String? level,
-    int? points,
-    int? timeLimit,
+    int? attemptCount,
     bool? isCompleted,
-    double? successRate,
-    DateTime? lastAttempt,
+    double? lastScorePercent,
     ExerciceStatus? status,
   }) {
     return Exercice(
-      id: id ?? this.id,
-      title: title ?? this.title,
-      subject: subject ?? this.subject,
-      subjectSlug: subjectSlug ?? this.subjectSlug,
-      description: description ?? this.description,
-      question: question ?? this.question,
-      correction: correction ?? this.correction,
-      hints: hints ?? this.hints,
-      difficulty: difficulty ?? this.difficulty,
-      level: level ?? this.level,
-      points: points ?? this.points,
-      timeLimit: timeLimit ?? this.timeLimit,
+      id: id,
+      title: title,
+      subject: subject,
+      subjectId: subjectId,
+      subjectSlug: subjectSlug,
+      description: description,
+      question: question,
+      correction: correction,
+      hints: hints,
+      difficulty: difficulty,
+      level: level,
+      points: points,
+      timeLimit: timeLimit,
+      answerType: answerType,
+      choices: choices,
+      attemptCount: attemptCount ?? this.attemptCount,
       isCompleted: isCompleted ?? this.isCompleted,
-      successRate: successRate ?? this.successRate,
-      lastAttempt: lastAttempt ?? this.lastAttempt,
+      successRate: successRate,
+      lastScorePercent: lastScorePercent ?? this.lastScorePercent,
+      lastAttempt: DateTime.now(),
       status: status ?? this.status,
     );
   }
@@ -157,9 +157,9 @@ class Exercice {
       case ExerciceStatus.in_progress:
         return 'En cours';
       case ExerciceStatus.completed:
-        return 'Terminé';
+        return 'Maîtrisé';
       case ExerciceStatus.failed:
-        return 'Échoué';
+        return 'À retravailler';
     }
   }
 
@@ -174,5 +174,39 @@ class Exercice {
       case ExerciceStatus.failed:
         return Colors.red;
     }
+  }
+}
+
+class ExerciseAttemptResult {
+  const ExerciseAttemptResult({
+    required this.attemptId,
+    required this.attemptNumber,
+    required this.status,
+    required this.feedback,
+    this.isCorrect,
+    this.scorePercent,
+    this.explanation,
+  });
+
+  final String attemptId;
+  final int attemptNumber;
+  final String status;
+  final String feedback;
+  final bool? isCorrect;
+  final double? scorePercent;
+  final String? explanation;
+
+  factory ExerciseAttemptResult.fromJson(Map<String, dynamic> json) {
+    final correct = json['is_correct'];
+    final score = json['score_percent'];
+    return ExerciseAttemptResult(
+      attemptId: (json['attempt_id'] ?? '').toString(),
+      attemptNumber: Exercice._asInt(json['attempt_number'], 1),
+      status: (json['status'] ?? 'unknown').toString(),
+      feedback: (json['feedback'] ?? '').toString(),
+      isCorrect: correct is bool ? correct : null,
+      scorePercent: Exercice._asDouble(score),
+      explanation: json['explanation']?.toString(),
+    );
   }
 }

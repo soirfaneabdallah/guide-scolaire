@@ -12,11 +12,13 @@ class ChatProvider extends ChangeNotifier {
     required int subjectId,
   })  : _chatRepository = chatRepository,
         _subjectId = subjectId {
-    // ✅ Charger l'historique automatiquement à la création
-    loadHistory();
+    // Load history before any contextual first question is sent.
+    _historyLoadFuture = loadHistory();
   }
 
   final ChatRepository _chatRepository;
+  late final Future<void> _historyLoadFuture;
+  bool _initialQuestionHandled = false;
   int _subjectId;
 
   final List<Message> _messages = [];
@@ -62,6 +64,19 @@ class ChatProvider extends ChangeNotifier {
       notifyListeners();
       debugPrint('❌ Erreur chargement historique: $e');
     }
+  }
+
+  // ============================================================
+  // QUESTION INITIALE CONTEXTUELLE
+  // ============================================================
+
+  Future<void> sendInitialQuestion(String question) async {
+    final trimmed = question.trim();
+    if (trimmed.isEmpty || _initialQuestionHandled) return;
+
+    _initialQuestionHandled = true;
+    await _historyLoadFuture;
+    await sendMessage(trimmed);
   }
 
   // ============================================================

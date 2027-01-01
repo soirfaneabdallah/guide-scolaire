@@ -4,8 +4,11 @@
 # ============================================================
 
 import logging
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
+import os
+from fastapi import Depends, FastAPI, HTTPException
+
+from src.services.llm.ollama_client import OllamaClient
+from src.api.security import require_internal_service_token
 
 from .api.routes import router
 from src.api.routes import tts as tts_routes
@@ -38,14 +41,6 @@ app = FastAPI(
 # ============================================================
 # CORS
 # ============================================================
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
 
 
 # ============================================================
@@ -85,7 +80,31 @@ async def root():
 
 @app.get("/health")
 async def health():
+    """Liveness probe: the IA process is running."""
     return {"status": "ok", "service": "ia-service"}
+
+
+@app.get("/ready")
+async def ready(_: None = Depends(require_internal_service_token)):
+    """Readiness probe: internal auth is configured and the selected model exists."""
+    if len(os.getenv("IA_SERVICE_INTERNAL_TOKEN", "").strip()) < 32:
+        raise HTTPException(
+            status_code=503,
+            detail="Le jeton interne du service IA n'est pas configuré.",
+        )
+
+    model_client = OllamaClient()
+    if not await model_client.check_health():
+        raise HTTPException(
+            status_code=503,
+            detail="Le fournisseur IA ou le modèle configuré n'est pas prêt.",
+        )
+
+    return {
+        "status": "ready",
+        "provider": model_client.PROVIDER,
+        "model": model_client.active_model,
+    }
 
 
 # ============================================================
@@ -96,7 +115,7 @@ if __name__ == "__main__":
     import uvicorn
     uvicorn.run(
         "src.main:app",
-        host="0.0.0.0",
-        port=8002,
-        reload=True,
+        host=os.getenv("API_HOST", "127.0.0.1"),
+        port=int(os.getenv("API_PORT", "8002")),
+        reload=os.getenv("ENVIRONMENT", "development").lower() == "development",
     )
