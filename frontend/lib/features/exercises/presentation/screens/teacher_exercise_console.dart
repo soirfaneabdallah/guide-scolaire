@@ -14,8 +14,9 @@ class TeacherExerciseConsole extends StatefulWidget {
   State<TeacherExerciseConsole> createState() => _TeacherExerciseConsoleState();
 }
 
-class _TeacherExerciseConsoleState extends State<TeacherExerciseConsole> {
+class _TeacherExerciseConsoleState extends State<TeacherExerciseConsole> with SingleTickerProviderStateMixin {
   final _formKey = GlobalKey<FormState>();
+  late final TabController _tabController;
   final _title = TextEditingController();
   final _description = TextEditingController();
   final _question = TextEditingController();
@@ -47,6 +48,7 @@ class _TeacherExerciseConsoleState extends State<TeacherExerciseConsole> {
   @override
   void initState() {
     super.initState();
+    _tabController = TabController(length: 3, vsync: this);
     _loadSubjects();
     _loadReviews();
     _loadDrafts();
@@ -54,6 +56,7 @@ class _TeacherExerciseConsoleState extends State<TeacherExerciseConsole> {
 
   @override
   void dispose() {
+    _tabController.dispose();
     _title.dispose();
     _description.dispose();
     _question.dispose();
@@ -166,7 +169,7 @@ class _TeacherExerciseConsoleState extends State<TeacherExerciseConsole> {
       _explanation.text = (draft['explanation'] ?? '').toString();
       _pageError = null;
     });
-    DefaultTabController.of(context).animateTo(1);
+    _tabController.animateTo(2);
   }
 
   List<String> _splitLines(String value) => value
@@ -338,26 +341,25 @@ class _TeacherExerciseConsoleState extends State<TeacherExerciseConsole> {
 
   @override
   Widget build(BuildContext context) {
-    return DefaultTabController(
-      length: 3,
-      child: Scaffold(
-        appBar: AppBar(
-          title: const Text('Espace enseignant'),
-          bottom: const TabBar(
-            tabs: [
-              Tab(icon: Icon(Icons.rate_review_outlined), text: 'À corriger'),
-              Tab(icon: Icon(Icons.description_outlined), text: 'Brouillons'),
-              Tab(icon: Icon(Icons.add_circle_outline), text: 'Créer un exercice'),
-            ],
-          ),
-        ),
-        body: TabBarView(
-          children: [
-            _buildReviewTab(),
-            _buildDraftsTab(),
-            _buildCreateTab(),
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Espace enseignant'),
+        bottom: TabBar(
+          controller: _tabController,
+          tabs: const [
+            Tab(icon: Icon(Icons.rate_review_outlined), text: 'À corriger'),
+            Tab(icon: Icon(Icons.description_outlined), text: 'Brouillons'),
+            Tab(icon: Icon(Icons.add_circle_outline), text: 'Créer un exercice'),
           ],
         ),
+      ),
+      body: TabBarView(
+        controller: _tabController,
+        children: [
+          _buildReviewTab(),
+          _buildDraftsTab(),
+          _buildCreateTab(),
+        ],
       ),
     );
   }
