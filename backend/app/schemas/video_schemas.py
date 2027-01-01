@@ -86,6 +86,8 @@ class VideoScriptResponse(BaseModel):
     id: str
     title: str
     description: Optional[str] = None
+    learning_objectives: List[str] = []
+    prerequisites: List[str] = []
     subject_id: int
     level: str
     chapter: Optional[str] = None
