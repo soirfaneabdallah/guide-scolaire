@@ -1,34 +1,179 @@
 # ============================================================
 # FICHIER: ia-service/src/api/routes/manim_render.py
-# DESCRIPTION: Rendu Manim → MP4 bytes
+# DESCRIPTION: Rendu Manim contrôlé et à concurrence limitée
 # ============================================================
 
+import ast
+import asyncio
 import hmac
 import logging
 import os
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
 import uuid
 from pathlib import Path
+from typing import Any
 
 from fastapi import APIRouter, Header, HTTPException
 from fastapi.responses import Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 logger = logging.getLogger(__name__)
-
 router = APIRouter(prefix="/api/manim", tags=["Manim"])
+
+QUALITY_DIRS = {"l": "480p15", "m": "720p30", "h": "1080p60"}
+MAX_CODE_CHARS = 48_000
+MAX_OUTPUT_BYTES = 80 * 1024 * 1024
+RENDER_TIMEOUT_SECONDS = 300
+_RENDER_SEMAPHORE = asyncio.Semaphore(
+    max(1, int(os.getenv("MANIM_MAX_CONCURRENT_RENDERS", "1")))
+)
+
+_ALLOWED_AST_NODES = {
+    ast.Module, ast.ImportFrom, ast.alias,
+    ast.ClassDef, ast.FunctionDef, ast.arguments, ast.arg,
+    ast.Expr, ast.Assign, ast.AnnAssign, ast.AugAssign,
+    ast.Name, ast.Load, ast.Store, ast.Attribute, ast.Call, ast.keyword,
+    ast.Constant, ast.UnaryOp, ast.UAdd, ast.USub, ast.BinOp,
+    ast.Add, ast.Sub, ast.Mult, ast.Div, ast.Pow, ast.Mod,
+    ast.Compare, ast.Eq, ast.NotEq, ast.Lt, ast.LtE, ast.Gt, ast.GtE,
+    ast.BoolOp, ast.And, ast.Or, ast.If, ast.IfExp, ast.For,
+    ast.Pass, ast.Return, ast.List, ast.Tuple, ast.Dict,
+    ast.Subscript, ast.Slice, ast.Starred,
+}
+_ALLOWED_IMPORTS = {"manim", "math"}
+_FORBIDDEN_NAMES = {
+    "open", "input", "eval", "exec", "compile", "__import__",
+    "globals", "locals", "vars", "getattr", "setattr", "delattr",
+    "breakpoint", "help", "memoryview",
+}
+_SCENE_IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,79}$")
 
 
 class ManimRenderRequest(BaseModel):
-    code: str
-    scene_name: str
-    quality: str = "l"  # l=480p15, m=720p30, h=1080p60
+    code: str = Field(min_length=10, max_length=MAX_CODE_CHARS)
+    scene_name: str = Field(min_length=1, max_length=80)
+    quality: str = "l"
 
 
-# Mapping quality → dossier de sortie Manim
-QUALITY_DIRS = {"l": "480p15", "m": "720p30", "h": "1080p60"}
+class _ManimCodeValidator(ast.NodeVisitor):
+    """Reject Python constructs and imports not needed for declarative Manim scenes."""
+
+    def __init__(self, scene_name: str):
+        self.scene_name = scene_name
+        self.scene_classes: set[str] = set()
+
+    def generic_visit(self, node: ast.AST) -> None:
+        if type(node) not in _ALLOWED_AST_NODES:
+            raise ValueError(
+                f"Construction Python interdite : {type(node).__name__}"
+            )
+        super().generic_visit(node)
+
+    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
+        if node.level != 0 or node.module not in _ALLOWED_IMPORTS:
+            raise ValueError("Seuls les imports explicites depuis manim et math sont autorisés.")
+        if not node.names:
+            raise ValueError("Import vide.")
+        for alias in node.names:
+            name = alias.name
+            if name != "*" and (
+                name.startswith("_") or name in _FORBIDDEN_NAMES
+            ):
+                raise ValueError("Symbole d'import non autorisé.")
+        self.generic_visit(node)
+
+    def visit_ClassDef(self, node: ast.ClassDef) -> None:
+        if node.decorator_list or node.keywords:
+            raise ValueError("Décorateurs et métaclasses ne sont pas autorisés.")
+        self.scene_classes.add(node.name)
+        self.generic_visit(node)
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+        if node.decorator_list or node.name.startswith("_"):
+            raise ValueError("Fonction privée ou décorateur non autorisé.")
+        if node.name != "construct":
+            raise ValueError("Une scène Manim ne doit définir que construct().")
+        self.generic_visit(node)
+
+    def visit_Name(self, node: ast.Name) -> None:
+        if node.id.startswith("__") or node.id in _FORBIDDEN_NAMES:
+            raise ValueError(f"Nom Python interdit : {node.id}")
+        self.generic_visit(node)
+
+    def visit_Attribute(self, node: ast.Attribute) -> None:
+        if node.attr.startswith("_") or "__" in node.attr:
+            raise ValueError("Accès aux attributs privés interdit.")
+        self.generic_visit(node)
+
+
+def validate_manim_code(code: str, scene_name: str) -> None:
+    """Validate bounded, ordinary Manim scene syntax before subprocess execution."""
+    if not _SCENE_IDENTIFIER.fullmatch(scene_name):
+        raise ValueError("Nom de scène Manim invalide.")
+    if len(code) > MAX_CODE_CHARS:
+        raise ValueError("Le code Manim dépasse la taille maximale autorisée.")
+
+    try:
+        tree = ast.parse(code, mode="exec")
+    except SyntaxError as exc:
+        raise ValueError(
+            f"Syntaxe Python invalide à la ligne {exc.lineno}: {exc.msg}"
+        ) from exc
+
+    validator = _ManimCodeValidator(scene_name)
+    validator.visit(tree)
+    if scene_name not in validator.scene_classes:
+        raise ValueError(
+            f"La classe de scène '{scene_name}' est absente du code fourni."
+        )
+    if not any(
+        isinstance(node, ast.ImportFrom) and node.module == "manim"
+        for node in tree.body
+    ):
+        raise ValueError("Le code doit importer les éléments depuis Manim CE.")
+
+
+def _renderer_environment(work_dir: Path) -> dict[str, str]:
+    """Do not pass backend/IA API keys or the parent process environment to Manim."""
+    allowed_keys = (
+        "PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "HOME",
+        "LANG", "LC_ALL",
+    )
+    env = {
+        key: os.environ[key]
+        for key in allowed_keys
+        if os.environ.get(key)
+    }
+    home = work_dir / "home"
+    cache = work_dir / "cache"
+    home.mkdir(exist_ok=True)
+    cache.mkdir(exist_ok=True)
+    env.update({
+        "HOME": str(home),
+        "MPLCONFIGDIR": str(cache),
+        "XDG_CACHE_HOME": str(cache),
+        "PYTHONNOUSERSITE": "1",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "QT_QPA_PLATFORM": "offscreen",
+    })
+    return env
+
+
+def _run_manim(command: list[str], work_dir: Path) -> subprocess.CompletedProcess[str]:
+    """Execute with a minimal environment and a fixed working directory."""
+    return subprocess.run(
+        command,
+        cwd=str(work_dir),
+        env=_renderer_environment(work_dir),
+        capture_output=True,
+        text=True,
+        timeout=RENDER_TIMEOUT_SECONDS,
+        check=False,
+    )
 
 
 @router.post("/render")
@@ -36,14 +181,12 @@ async def render_manim(
     request: ManimRenderRequest,
     x_ia_service_token: str | None = Header(default=None),
 ):
-    """
-    Rend du code Manim en MP4.
+    """Render a model-generated scene after strict syntax/import validation.
 
-    Retourne directement les bytes MP4 (Content-Type: video/mp4).
-
-    Le point d'entrée exige un jeton de service-à-service.
-    ATTENTION : le code Python Manim est encore exécuté localement par le
-    processus IA ; le jeton ne constitue pas une sandbox OS.
+    This is defense-in-depth, not an OS sandbox. Production deployments must
+    run this service as a non-root process with no application secrets, a
+    read-only filesystem except its temporary directory, and outbound network
+    disabled at the container/network policy layer.
     """
     expected_token = os.environ.get("IA_SERVICE_INTERNAL_TOKEN", "").strip()
     if not expected_token:
@@ -57,104 +200,122 @@ async def render_manim(
     ):
         raise HTTPException(status_code=401, detail="Authentification interne requise.")
 
-    if not request.code.strip():
-        raise HTTPException(400, detail="Code Manim vide")
-
     if request.quality not in QUALITY_DIRS:
-        raise HTTPException(400, detail=f"Qualité invalide: {request.quality}")
-
-    logger.info(
-        f"🎬 [Manim] Rendu: scene={request.scene_name}, "
-        f"quality={request.quality}, code={len(request.code)} caractères"
-    )
-
-    # Dossier de travail unique
-    work_id = uuid.uuid4().hex[:8]
-    work_dir = Path(tempfile.gettempdir()) / f"manim_{work_id}"
-    work_dir.mkdir(parents=True, exist_ok=True)
+        raise HTTPException(status_code=400, detail="Qualité Manim invalide.")
 
     try:
-        # 1. Écrire le code dans un fichier
-        code_file = work_dir / "scene.py"
-        code_file.write_text(request.code, encoding="utf-8")
-
-        # 2. Lancer Manim
-        media_dir = work_dir / "media"
-        cmd = [
-            sys.executable, "-m", "manim",
-            f"-q{request.quality}",
-            "--disable_caching",
-            "--media_dir", str(media_dir),
-            "-o", "output",
-            str(code_file),
+        validate_manim_code(request.code, request.scene_name)
+    except ValueError as exc:
+        logger.warning(
+            "Code Manim refusé (scène=%s): %s",
             request.scene_name,
-        ]
-
-        logger.info(f"🎬 [Manim] Commande: {' '.join(cmd)}")
-
-        proc = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            timeout=300,
+            exc,
         )
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-        if proc.returncode != 0:
-            # Selon la version de Manim et le renderer, le diagnostic peut
-            # apparaître dans stderr ou stdout. Conserver les deux flux pour
-            # que le backend appelant puisse exposer la vraie cause du 500.
-            diagnostic = "\n".join(
-                part.strip()
-                for part in (proc.stderr or "", proc.stdout or "")
-                if part and part.strip()
-            )
-            diagnostic = diagnostic[-5000:] or "Manim a échoué sans diagnostic."
-            logger.error(
-                "❌ [Manim] Échec (code=%s, scène=%s):\n%s",
-                proc.returncode,
+    async with _RENDER_SEMAPHORE:
+        work_dir = Path(tempfile.gettempdir()) / f"manim_{uuid.uuid4().hex}"
+        media_dir = work_dir / "media"
+        work_dir.mkdir(parents=True, exist_ok=False)
+
+        try:
+            code_file = work_dir / "scene.py"
+            code_file.write_text(request.code, encoding="utf-8")
+
+            command = [
+                sys.executable,
+                "-m",
+                "manim",
+                f"-q{request.quality}",
+                "--disable_caching",
+                "--media_dir",
+                str(media_dir),
+                "-o",
+                "output",
+                str(code_file),
                 request.scene_name,
-                diagnostic,
+            ]
+
+            logger.info(
+                "Rendu Manim : scène=%s, qualité=%s, chars=%s",
+                request.scene_name,
+                request.quality,
+                len(request.code),
             )
+            try:
+                process = await asyncio.to_thread(
+                    _run_manim,
+                    command,
+                    work_dir,
+                )
+            except subprocess.TimeoutExpired as exc:
+                logger.error("Timeout Manim après %ss.", RENDER_TIMEOUT_SECONDS)
+                raise HTTPException(
+                    status_code=504,
+                    detail="Le rendu de la scène a dépassé le délai autorisé.",
+                ) from exc
+
+            if process.returncode != 0:
+                diagnostic = "\n".join(
+                    part.strip()
+                    for part in (process.stderr or "", process.stdout or "")
+                    if part and part.strip()
+                )[-5000:]
+                logger.error(
+                    "Échec Manim (code=%s, scène=%s):\n%s",
+                    process.returncode,
+                    request.scene_name,
+                    diagnostic or "(aucun diagnostic)",
+                )
+                raise HTTPException(
+                    status_code=500,
+                    detail={
+                        "message": "Le moteur Manim n'a pas pu rendre cette scène.",
+                        "diagnostic": diagnostic[:2500],
+                    },
+                )
+
+            candidates = list(
+                (media_dir / "videos" / "scene" / QUALITY_DIRS[request.quality]).glob("*.mp4")
+            )
+            if not candidates:
+                candidates = list(media_dir.rglob("*.mp4"))
+            if not candidates:
+                raise HTTPException(
+                    status_code=500,
+                    detail="Manim a terminé sans produire de fichier MP4.",
+                )
+
+            mp4_path = candidates[0]
+            if not mp4_path.is_file() or mp4_path.stat().st_size <= 1024:
+                raise HTTPException(
+                    status_code=500,
+                    detail="Le fichier MP4 généré est vide ou invalide.",
+                )
+            if mp4_path.stat().st_size > MAX_OUTPUT_BYTES:
+                raise HTTPException(
+                    status_code=413,
+                    detail="Le MP4 produit dépasse la taille maximale autorisée.",
+                )
+
+            video_bytes = mp4_path.read_bytes()
+            logger.info("Scène Manim terminée : %s octets.", len(video_bytes))
+            return Response(
+                content=video_bytes,
+                media_type="video/mp4",
+                headers={
+                    "Content-Disposition": 'inline; filename="scene.mp4"',
+                    "Cache-Control": "no-store",
+                    "Content-Length": str(len(video_bytes)),
+                },
+            )
+        except HTTPException:
+            raise
+        except Exception as exc:
+            logger.exception("Erreur inattendue du moteur Manim.")
             raise HTTPException(
-                500,
-                detail=f"Manim a échoué (code={proc.returncode}):\n{diagnostic[:4000]}",
-            )
-
-        # 3. Localiser le MP4 produit
-        quality_dir = QUALITY_DIRS[request.quality]
-        candidates = list(
-            (media_dir / "videos" / "scene" / quality_dir).glob("*.mp4")
-        )
-        if not candidates:
-            # Fallback : chercher partout
-            candidates = list(media_dir.rglob("*.mp4"))
-
-        if not candidates:
-            raise HTTPException(500, detail="Manim n'a produit aucun MP4")
-
-        mp4_path = candidates[0]
-        video_bytes = mp4_path.read_bytes()
-
-        logger.info(f"✅ [Manim] {len(video_bytes)} octets générés")
-
-        return Response(
-            content=video_bytes,
-            media_type="video/mp4",
-            headers={
-                "Content-Disposition": 'inline; filename="scene.mp4"',
-                "Cache-Control": "no-store",
-            },
-        )
-
-    except subprocess.TimeoutExpired:
-        logger.error("❌ [Manim] Timeout de rendu (>300s)")
-        raise HTTPException(504, detail="Timeout de rendu Manim")
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.exception(f"❌ [Manim] Erreur: {e}")
-        raise HTTPException(500, detail=f"Échec rendu Manim: {str(e)}")
-    finally:
-        # Nettoyage
-        import shutil
-        shutil.rmtree(work_dir, ignore_errors=True)
+                status_code=500,
+                detail="Une erreur du moteur d'animation est survenue.",
+            ) from exc
+        finally:
+            shutil.rmtree(work_dir, ignore_errors=True)
