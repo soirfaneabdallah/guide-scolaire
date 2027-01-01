@@ -52,7 +52,9 @@ class ScriptResponse(BaseModel):
     success: bool
     title: str
     description: Optional[str] = None
-    scenes: List[Scene] = []
+    learning_objectives: List[str] = Field(default_factory=list)
+    prerequisites: List[str] = Field(default_factory=list)
+    scenes: List[Scene] = Field(default_factory=list)
     total_duration: int = 0
     error: Optional[str] = None
 
