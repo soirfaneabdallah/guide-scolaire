@@ -51,6 +51,12 @@ class ExerciseAttemptCreate(BaseModel):
     )
 
 
+class TeacherReview(BaseModel):
+    is_correct: bool
+    score_percent: Optional[float] = Field(default=None, ge=0, le=100)
+    feedback: str = Field(min_length=5, max_length=2000)
+
+
 def _is_staff(user: User) -> bool:
     return str(user.role or "").strip().casefold() in STAFF_ROLES
 
@@ -122,7 +128,7 @@ def _attempt_payload(attempt: ExerciseAttempt, exercise: Exercise) -> dict:
         "is_correct": attempt.is_correct,
         "score_percent": attempt.score_percent,
         "feedback": attempt.feedback,
-        "explanation": exercise.explanation if attempt.status in {"correct", "incorrect"} else None,
+        "explanation": exercise.explanation if attempt.status in {"correct", "incorrect", "reviewed_correct", "reviewed_incorrect"} else None,
         "submitted_at": attempt.submitted_at.isoformat() if attempt.submitted_at else None,
     }
 
@@ -211,6 +217,65 @@ def get_my_exercise_progress(
         "pending_reviews": int(pending),
         "mastered_exercises": int(mastered),
         "accuracy_percent": round(100 * correct / total, 1) if total else 0.0,
+    }
+
+
+@router.get("/reviews/pending")
+def get_pending_reviews(
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    """List written answers awaiting review for the teacher's own exercises."""
+    _require_staff(current_user)
+    query = (
+        db.query(ExerciseAttempt, Exercise)
+        .join(Exercise, Exercise.id == ExerciseAttempt.exercise_id)
+        .filter(ExerciseAttempt.status == "review_required")
+    )
+    if str(current_user.role or "").casefold() != "admin":
+        query = query.filter(Exercise.created_by == current_user.id)
+
+    rows = query.order_by(ExerciseAttempt.submitted_at.asc()).limit(200).all()
+    return {
+        "items": [
+            {
+                "attempt_id": attempt.id,
+                "exercise_id": exercise.id,
+                "exercise_title": exercise.title,
+                "question": exercise.question,
+                "answer": attempt.answer,
+                "student_id": attempt.user_id,
+                "student_name": attempt.user.full_name if attempt.user else "Élève",
+                "attempt_number": attempt.attempt_number,
+                "submitted_at": attempt.submitted_at.isoformat() if attempt.submitted_at else None,
+            }
+            for attempt, exercise in rows
+        ],
+        "total": len(rows),
+    }
+
+
+@router.get("/attempts/me")
+def get_my_attempts(
+    exercise_id: Optional[str] = Query(None, min_length=36, max_length=36),
+    limit: int = Query(50, ge=1, le=200),
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    """Allow learners to review the status and feedback of their own submissions."""
+    query = db.query(ExerciseAttempt).filter(ExerciseAttempt.user_id == current_user.id)
+    if exercise_id:
+        query = query.filter(ExerciseAttempt.exercise_id == exercise_id)
+    attempts = query.order_by(ExerciseAttempt.submitted_at.desc()).limit(limit).all()
+    return {
+        "items": [
+            {
+                **_attempt_payload(attempt, attempt.exercise),
+                "answer": attempt.answer,
+            }
+            for attempt in attempts
+        ],
+        "total": len(attempts),
     }
 
 
@@ -372,5 +437,46 @@ def submit_exercise_attempt(
             raise HTTPException(status_code=500, detail="La réponse n'a pas pu être enregistrée.")
         attempt = duplicate
 
+    db.refresh(attempt)
+    return _attempt_payload(attempt, exercise)
+
+
+@router.post("/attempts/{attempt_id}/review")
+def review_written_attempt(
+    attempt_id: str,
+    payload: TeacherReview,
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    """Record a human teacher's mark and feedback for an open-ended answer."""
+    _require_staff(current_user)
+    row = (
+        db.query(ExerciseAttempt, Exercise)
+        .join(Exercise, Exercise.id == ExerciseAttempt.exercise_id)
+        .filter(ExerciseAttempt.id == attempt_id)
+        .with_for_update()
+        .first()
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="Tentative introuvable.")
+    attempt, exercise = row
+
+    if str(current_user.role or "").casefold() != "admin" and exercise.created_by != current_user.id:
+        raise HTTPException(status_code=403, detail="Vous ne pouvez pas corriger cette tentative.")
+    if attempt.status != "review_required":
+        raise HTTPException(status_code=409, detail="Cette tentative a déjà été corrigée.")
+
+    attempt.is_correct = payload.is_correct
+    attempt.score_percent = (
+        payload.score_percent
+        if payload.score_percent is not None
+        else (100.0 if payload.is_correct else 0.0)
+    )
+    attempt.status = "reviewed_correct" if payload.is_correct else "reviewed_incorrect"
+    attempt.feedback = payload.feedback.strip()
+    attempt.reviewed_by = current_user.id
+    attempt.reviewed_at = datetime.now(timezone.utc)
+
+    db.commit()
     db.refresh(attempt)
     return _attempt_payload(attempt, exercise)
