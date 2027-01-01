@@ -110,9 +110,9 @@ class StreamRenderer:
     """
     Génère une vidéo pédagogique à partir d'un script.
 
-    ⚠️ AUCUNE VIDÉO N'EST STOCKÉE DE FAÇON PERMANENTE.
-    Les MP4 générés sont mis en cache temporaire dans /tmp avec un TTL de 1h,
-    puis automatiquement supprimés.
+    Le renderer écrit le MP4 final dans le chemin fourni par son appelant.
+    Le worker de génération choisit un stockage persistant pour la lecture ;
+    le dossier CACHE_DIR ne concerne que l'ancien cache temporaire.
 
     ARCHITECTURE DU MONTAGE
     -----------------------
