@@ -706,7 +706,7 @@ async def generate_video(
         status=job.status,
         quota_remaining_seconds=quota.remaining_seconds,
         quota_remaining_minutes=round(quota.remaining_seconds / 60, 1),
-        estimated_time_seconds=duration,
+        estimated_time_seconds=360,
         message=f"🎬 Génération lancée !",
     )
 
