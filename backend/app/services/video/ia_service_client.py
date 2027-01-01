@@ -14,7 +14,11 @@ logger = logging.getLogger(__name__)
 class IAServiceClient:
     """Client HTTP vers ia-service (localhost:8002)."""
 
-    BASE_URL = settings.IA_SERVICE_URL
+    BASE_URL = (
+        f"http://{settings.IA_SERVICE_HOSTPORT}".rstrip("/")
+        if settings.IA_SERVICE_HOSTPORT
+        else settings.IA_SERVICE_URL.rstrip("/")
+    )
 
     # ============================================================
     # GÉNÉRATION DE SCRIPT COMPLET
