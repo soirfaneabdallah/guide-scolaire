@@ -888,16 +888,44 @@ class _BookDetailScreenState extends State<BookDetailScreen>
     }
   }
 
-  void _openPDF(String url) async {
+  Future<void> _openPDF(String url) async {
     try {
-      final uri = Uri.parse(url);
-      if (await canLaunchUrl(uri)) {
-        await launchUrl(uri, mode: LaunchMode.externalApplication);
-      } else {
-        _showMessage('Impossible d\'ouvrir le PDF', isError: true);
+      final rawUrl = url.trim();
+      if (rawUrl.isEmpty) {
+        _showMessage('Aucun document PDF n’est associé à ce livre.', isError: true);
+        return;
+      }
+
+      final parsedUri = Uri.tryParse(rawUrl);
+      if (parsedUri == null) {
+        _showMessage('Adresse du document invalide.', isError: true);
+        return;
+      }
+
+      // Les fichiers peuvent être enregistrés avec une URL absolue ou
+      // un chemin relatif renvoyé par l'API.
+      final uri = parsedUri.hasScheme
+          ? parsedUri
+          : Uri.parse(EnvironmentConfig.baseUrl).resolveUri(parsedUri);
+
+      if (uri.scheme != 'http' && uri.scheme != 'https') {
+        _showMessage('Adresse du document non prise en charge.', isError: true);
+        return;
+      }
+
+      // Ne pas bloquer l'ouverture sur canLaunchUrl : sur Flutter Web,
+      // cette vérification peut renvoyer false même pour une URL HTTP valide.
+      final opened = await launchUrl(
+        uri,
+        mode: LaunchMode.platformDefault,
+        webOnlyWindowName: '_blank',
+      );
+
+      if (!opened) {
+        _showMessage('Le navigateur n’a pas pu ouvrir le document.', isError: true);
       }
     } catch (e) {
-      _showMessage('Erreur: $e', isError: true);
+      _showMessage('Erreur lors de l’ouverture du document : $e', isError: true);
     }
   }
 
