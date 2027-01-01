@@ -17,7 +17,7 @@ import tempfile
 import textwrap
 import time
 from pathlib import Path
-from typing import List, Dict, Optional
+from typing import Awaitable, Callable, List, Dict, Optional
 
 from .ia_service_client import IAServiceClient
 
@@ -276,6 +276,7 @@ class FallbackScene(Scene):
         scenes: List[Dict],
         output_path: str,
         language: str = "fr",
+        progress_callback: Optional[Callable[[int, int], Awaitable[None]]] = None,
     ) -> bool:
         """
         Génère UN SEUL MP4 final avec :
@@ -377,6 +378,8 @@ class FallbackScene(Scene):
                         pass
 
                 logger.info(f"   ✅ Scène {i+1} prête")
+                if progress_callback is not None:
+                    await progress_callback(i + 1, len(scenes))
 
             if not scene_files:
                 logger.error("❌ Aucune scène générée")
