@@ -4,9 +4,8 @@ Revision ID: 20270102_0003
 Revises: 20270101_0002
 Create Date: 2027-01-02
 
-The initial bootstrap migration creates all registered metadata on a fresh
-installation. checkfirst keeps this revision safe for both fresh and existing
-databases.
+The initial bootstrap migration creates registered metadata on fresh installs.
+This revision creates missing exercise tables for existing databases.
 """
 
 from alembic import op
@@ -27,9 +26,28 @@ def upgrade() -> None:
     ExerciseAttempt.__table__.create(bind=bind, checkfirst=True)
 
     inspector = sa.inspect(bind)
-    columns = {column[\"name\"] for column in inspector.get_columns(\"exercise_attempts\")}\n    if \"reviewed_by\" not in columns:\n        op.add_column(\"exercise_attempts\", sa.Column(\"reviewed_by\", sa.Integer(), sa.ForeignKey(\"users.id\"), nullable=True))\n    if \"reviewed_at\" not in columns:\n        op.add_column(\"exercise_attempts\", sa.Column(\"reviewed_at\", sa.DateTime(timezone=True), nullable=True))\n
+    columns = {
+        column["name"]
+        for column in inspector.get_columns("exercise_attempts")
+    }
+    if "reviewed_by" not in columns:
+        op.add_column(
+            "exercise_attempts",
+            sa.Column(
+                "reviewed_by",
+                sa.Integer(),
+                sa.ForeignKey("users.id"),
+                nullable=True,
+            ),
+        )
+    if "reviewed_at" not in columns:
+        op.add_column(
+            "exercise_attempts",
+            sa.Column("reviewed_at", sa.DateTime(timezone=True), nullable=True),
+        )
+
 
 def downgrade() -> None:
-    # Attempt records are learner assessment history. This migration deliberately
-    # avoids deleting student evidence automatically during a rollback.
+    # Learner submissions are assessment evidence. This revision intentionally
+    # does not delete exercise or attempt records during an automatic rollback.
     pass
