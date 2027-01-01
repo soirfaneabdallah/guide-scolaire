@@ -3,9 +3,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../../../core/constants/app_colors.dart';
-import '../../../../core/network/api_client.dart';
-import '../../../../core/routing/app_routes.dart';
+import '../../../core/constants/app_colors.dart';
+import '../../../core/network/api_client.dart';
+import '../../../core/routing/app_routes.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../videos/data/repositories/video_repository.dart';
 import '../../videos/domain/entities/video_script.dart';
