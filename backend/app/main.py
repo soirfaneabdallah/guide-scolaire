@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from .core.config import settings
 from .core.security_middleware import SecurityHeadersAndRateLimitMiddleware
 from .core.database import SessionLocal, engine, Base
+from .core.paths import UPLOADS_DIR
 from .api.v1.routes.auth import router as auth_router
 from .api.v1.routes.chat import router as chat_router
 from .api.v1.routes.subjects import router as subjects_router
@@ -174,7 +175,7 @@ app.add_middleware(
 # FICHIERS STATIQUES
 # ============================================================
 
-app.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")
+app.mount("/uploads", StaticFiles(directory=str(UPLOADS_DIR)), name="uploads")
 
 
 # ============================================================
