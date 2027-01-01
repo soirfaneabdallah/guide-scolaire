@@ -114,7 +114,7 @@ if __name__ == "__main__":
     import uvicorn
     uvicorn.run(
         "src.main:app",
-        host="0.0.0.0",
-        port=8002,
-        reload=True,
+        host=os.getenv("API_HOST", "127.0.0.1"),
+        port=int(os.getenv("API_PORT", "8002")),
+        reload=os.getenv("ENVIRONMENT", "development").lower() == "development",
     )
