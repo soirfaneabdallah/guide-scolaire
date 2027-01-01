@@ -4,6 +4,7 @@
 # ============================================================
 
 import logging
+import os
 from typing import Optional
 
 import httpx
@@ -20,8 +21,8 @@ class OllamaClient:
     ✅ Supporte plusieurs modèles (qwen2.5, mistral, llama3.1...).
     """
 
-    BASE_URL = "http://localhost:11434"
-    MODEL = "qwen2.5:1.5b"
+    BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
+    MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:1.5b")
 
     # ============================================================
     # MÉTHODE PRINCIPALE : complete()
@@ -46,7 +47,7 @@ class OllamaClient:
         Returns:
             La réponse texte, ou None en cas d'échec.
         """
-        async with httpx.AsyncClient(timeout=300.0) as client:
+        timeout = httpx.Timeout(300.0, connect=10.0, pool=10.0)\n        async with httpx.AsyncClient(timeout=timeout) as client:
             try:
                 resp = await client.post(
                     f"{self.BASE_URL}/api/chat",
@@ -75,14 +76,15 @@ class OllamaClient:
 
             except httpx.ConnectError:
                 logger.error(
-                    f"❌ [Ollama] Non accessible à {self.BASE_URL}. "
-                    f"Ollama est-il lancé ? (`ollama serve`)"
+                    "Ollama indisponible à %s. Vérifiez le service et son URL.",
+                    self.BASE_URL,
                 )
                 return None
             except httpx.HTTPStatusError as e:
                 logger.error(
-                    f"❌ [Ollama] HTTP {e.response.status_code}: "
-                    f"{e.response.text[:200]}"
+                    "Ollama HTTP %s: %s",
+                    e.response.status_code,
+                    (e.response.text or "")[:300],
                 )
                 return None
             except Exception as e:
@@ -146,7 +148,7 @@ class OllamaClient:
                         f"Installe-le : ollama pull {self.MODEL}"
                     )
                     return False
-                logger.info(f"✅ [Ollama] Modèle '{self.MODEL}' prêt")
+                logger.info("Modèle Ollama '%s' prêt.", self.MODEL)
                 return True
             except Exception as e:
                 logger.error(f"❌ [Ollama] Health check échoué: {e}")
