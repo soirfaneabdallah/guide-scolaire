@@ -23,6 +23,20 @@ class ExerciseGradingTests(unittest.TestCase):
             )["is_correct"]
         )
 
+    def test_short_answer_can_use_only_teacher_defined_variants(self):
+        self.assertTrue(
+            grade_answer(
+                "short_text",
+                "H2O",
+                None,
+                accepted_answers=["H2O", "eau"],
+            )["is_correct"]
+        )
+
+    def test_numeric_answer_rejects_nan_and_infinity(self):
+        self.assertFalse(grade_answer("numeric", "NaN", "1")["is_correct"])
+        self.assertFalse(grade_answer("numeric", "Infinity", "1")["is_correct"])
+
     def test_numeric_answer_uses_configured_tolerance(self):
         self.assertTrue(
             grade_answer("numeric", "3,141", "3.14", numeric_tolerance=0.002)[
