@@ -37,10 +37,13 @@ class VideoCard extends StatelessWidget {
         total > 0 ? (progress / total).clamp(0.0, 1.0) : 0.0;
     final isCompleted = video.userProgress?.completed ?? false;
 
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
+    return GestureDetector(
+      // La carte entière (miniature + informations) doit recevoir le clic,
+      // y compris dans les zones occupées par les widgets décoratifs.
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Material(
+        color: Colors.transparent,
         borderRadius: BorderRadius.circular(12),
         child: Padding(
           padding: const EdgeInsets.all(4),
