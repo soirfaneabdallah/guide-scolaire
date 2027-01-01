@@ -93,6 +93,9 @@ class ExerciseAttempt(Base):
     status = Column(String(24), nullable=False)
     feedback = Column(Text, nullable=False)
     submitted_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    reviewed_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    reviewed_at = Column(DateTime(timezone=True), nullable=True)
 
     exercise = relationship("Exercise", back_populates="attempts")
-    user = relationship("User")
+    user = relationship("User", foreign_keys=[user_id])
+    reviewer = relationship("User", foreign_keys=[reviewed_by])
