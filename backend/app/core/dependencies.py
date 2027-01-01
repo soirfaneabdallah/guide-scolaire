@@ -38,14 +38,52 @@ async def get_current_active_user(current_user: User = Depends(get_current_user)
 async def get_current_active_user_optional(token: Optional[str] = Depends(oauth2_scheme), db: Session = Depends(get_db)) -> Optional[User]:
     return _user_from_token(token, db)
 
-async def get_current_user_from_query_or_header(request: Request, token: Optional[str] = Query(None, description="Jeton média temporaire"), db: Session = Depends(get_db)) -> User:
-    # Header first. Query token remains for media clients unable to set headers.
+async def get_current_user_from_query_or_header(
+    request: Request,
+    token: Optional[str] = Query(None, description="Jeton média temporaire, limité à une vidéo"),
+    db: Session = Depends(get_db),
+) -> User:
+    """Authenticate media requests with a scoped token, never a full access JWT in a URL."""
     authorization = request.headers.get("authorization", "")
-    header_token = authorization[7:].strip() if authorization.lower().startswith("bearer ") else None
-    user = _user_from_token(header_token or token, db)
-    if user is None:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Identifiants invalides", headers={"WWW-Authenticate": "Bearer"})
-    return user
+    header_token = (
+        authorization[7:].strip()
+        if authorization.lower().startswith("bearer ")
+        else None
+    )
+    if header_token:
+        user = _user_from_token(header_token, db)
+        if user is not None:
+            return user
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Jeton d'accès invalide.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
 
-def get_test_user() -> User:
-    return User(id=1, email="test@example.com", first_name="Test", last_name="User", is_active=True)
+    media_id = request.path_params.get("script_id")
+    payload = decode_token(token, expected_type="media") if token else {}
+    if (
+        not payload
+        or not media_id
+        or str(payload.get("media_id")) != str(media_id)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Jeton média invalide ou expiré.",
+        )
+
+    try:
+        user_id = int(payload.get("sub"))
+    except (TypeError, ValueError):
+        user_id = None
+    user = (
+        db.query(User).filter(User.id == user_id).first()
+        if user_id is not None
+        else None
+    )
+    if user is None or not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Compte utilisateur inactif ou introuvable.",
+        )
+    return user
