@@ -24,6 +24,7 @@ class _ExerciceDetailScreenState extends State<ExerciceDetailScreen> {
   ExerciseAttemptResult? _result;
   String? _errorMessage;
   bool _isSubmitting = false;
+  String? _submissionKey;
 
   @override
   void dispose() {
@@ -46,12 +47,17 @@ class _ExerciceDetailScreenState extends State<ExerciceDetailScreen> {
     });
 
     try {
+      final submissionKey = _submissionKey ??= ExercicesProvider.createSubmissionKey();
       final result = await context.read<ExercicesProvider>().submitAnswer(
             exerciseId: widget.exercice.id,
             answer: answer,
+            submissionKey: submissionKey,
           );
       if (!mounted) return;
-      setState(() => _result = result);
+      setState(() {
+        _result = result;
+        _submissionKey = null;
+      });
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -69,6 +75,7 @@ class _ExerciceDetailScreenState extends State<ExerciceDetailScreen> {
       _result = null;
       _errorMessage = null;
       _selectedChoice = null;
+      _submissionKey = null;
       _answerController.clear();
     });
   }
@@ -222,6 +229,7 @@ class _ExerciceDetailScreenState extends State<ExerciceDetailScreen> {
                               onChanged: _result == null
                                   ? (value) => setState(() {
                                         _selectedChoice = value;
+                                        _submissionKey = null;
                                         _errorMessage = null;
                                       })
                                   : null,
@@ -246,9 +254,10 @@ class _ExerciceDetailScreenState extends State<ExerciceDetailScreen> {
                               alignLabelWithHint: true,
                             ),
                             onChanged: (_) {
-                              if (_errorMessage != null) {
-                                setState(() => _errorMessage = null);
-                              }
+                              setState(() {
+                                _submissionKey = null;
+                                _errorMessage = null;
+                              });
                             },
                           ),
                         if (_errorMessage != null) ...[
