@@ -46,6 +46,30 @@ def upgrade() -> None:
             sa.Column("reviewed_at", sa.DateTime(timezone=True), nullable=True),
         )
 
+    exercise_columns = {
+        column["name"]
+        for column in inspector.get_columns("exercises")
+    }
+    if "chapter_id" not in exercise_columns:
+        op.add_column(
+            "exercises",
+            sa.Column("chapter_id", sa.Integer(), sa.ForeignKey("chapters.id"), nullable=True),
+        )
+    if "learning_objective" not in exercise_columns:
+        op.add_column(
+            "exercises",
+            sa.Column("learning_objective", sa.Text(), nullable=True),
+        )
+
+    indexes = {item["name"] for item in inspector.get_indexes("exercises")}
+    if "ix_exercises_chapter" not in indexes:
+        op.create_index(
+            "ix_exercises_chapter",
+            "exercises",
+            ["chapter_id", "level"],
+            unique=False,
+        )
+
 
 def downgrade() -> None:
     # Learner submissions are assessment evidence. This revision intentionally
