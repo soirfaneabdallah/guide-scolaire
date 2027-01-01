@@ -128,6 +128,9 @@ class IAServiceClient:
                         "scene_name": scene_name,
                         "quality": quality,
                     },
+                    headers={
+                        "X-IA-Service-Token": settings.IA_SERVICE_INTERNAL_TOKEN,
+                    },
                 )
                 resp.raise_for_status()
                 return resp.content
