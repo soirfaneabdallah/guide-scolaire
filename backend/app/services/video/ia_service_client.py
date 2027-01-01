@@ -24,7 +24,10 @@ class IAServiceClient:
         self,
         prompt: str,
         duration_seconds: int = 180,
-        n_scenes: int = 8,
+        n_scenes: int = 4,
+        subject: str = "Général",
+        level: str = "4ème",
+        language: str = "fr",
     ) -> Optional[dict]:
         """
         Demande à ia-service de générer un script complet.
@@ -54,7 +57,10 @@ class IAServiceClient:
                     f"{self.BASE_URL}/api/script/generate",
                     json={
                         "prompt": prompt,
-                        "duration_seconds": duration_seconds,
+                        "subject": subject,
+                        "level": level,
+                        "language": language,
+                        "target_duration": duration_seconds,
                         "n_scenes": n_scenes,
                     },
                 )
