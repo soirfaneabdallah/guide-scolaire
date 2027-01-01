@@ -76,13 +76,13 @@ async def _process_video_job(job_id: str):
     Traite un job de génération en arrière-plan.
 
     Pipeline :
-      1. Appel ia-service → /api/script/generate (6-10 min)
-      2. Créer le VideoScript en BDD
-      3. Marquer le job READY
-      4. Lancer le worker de miniature (thread séparé)
+      1. Générer le script et les scènes via ia-service
+      2. Persister le VideoScript en base
+      3. Rendre les scènes, synthétiser la narration et assembler le MP4
+      4. Publier atomiquement le MP4, puis marquer le job READY
+      5. Générer la miniature dans un thread séparé
 
-    ⚠️ AUCUNE vidéo MP4 n'est générée ici.
-    ⚠️ La miniature est générée APRÈS, dans un thread séparé.
+    Le lecteur ne fait ensuite que servir le MP4 persistant.
     """
     from ....core.database import SessionLocal
     import re
