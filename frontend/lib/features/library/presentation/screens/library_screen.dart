@@ -258,13 +258,20 @@ class _LibraryScreenState extends State<LibraryScreen>
   }
 
   // ✅ Passer le provider à BookDetailScreen
-  void _navigateToBookDetail(BuildContext context, Book book, LibraryProvider provider) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => BookDetailScreen(
+  void _navigateToBookDetail(
+    BuildContext context,
+    Book book,
+    LibraryProvider provider,
+  ) {
+    // La bibliothèque est affichée dans le contenu du tableau de bord.
+    // Utiliser explicitement le navigateur racine évite qu'une navigation
+    // soit capturée par un éventuel Navigator imbriqué dans un écran parent.
+    Navigator.of(context, rootNavigator: true).push<void>(
+      MaterialPageRoute<void>(
+        settings: RouteSettings(name: '/library/book/${book.id}'),
+        builder: (_) => BookDetailScreen(
           book: book,
-          provider: provider,  // ✅ Passer le provider
+          provider: provider,
         ),
       ),
     );
