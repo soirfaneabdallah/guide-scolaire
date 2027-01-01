@@ -162,12 +162,12 @@ async def generate_video_prompt(request: VideoRequest):
     }
 
 
-@router.get("/test")
+@router.get("/test", dependencies=[Depends(require_internal_service_token)])
 async def test():
     return {"message": "API IA opérationnelle"}
 
 
-@router.get("/status")
+@router.get("/status", dependencies=[Depends(require_internal_service_token)])
 async def status():
     """Readiness and configured model status."""
     llm = OllamaClient()
@@ -180,13 +180,13 @@ async def status():
     }
 
 
-@router.get("/health")
+@router.get("/health", dependencies=[Depends(require_internal_service_token)])
 async def health():
     """Liveness probe: the IA API process is running."""
     return {"status": "ok", "service": "ia-service"}
 
 
-@router.get("/ready")
+@router.get("/ready", dependencies=[Depends(require_internal_service_token)])
 async def ready():
     """Readiness probe: the API and configured model are usable."""
     llm = OllamaClient()
@@ -198,7 +198,7 @@ async def ready():
     return {"status": "ready", "provider": llm.PROVIDER, "model": llm.active_model}
 
 
-@router.post("/clear")
+@router.post("/clear", dependencies=[Depends(require_internal_service_token)])
 async def clear_session(request: dict):
     """Compatibility endpoint; conversation state is persisted by the backend."""
     session_id = str(request.get("session_id") or "").strip()
