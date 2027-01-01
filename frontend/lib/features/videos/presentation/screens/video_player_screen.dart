@@ -7,7 +7,6 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:video_player/video_player.dart';
 
-import '../../../auth/providers/auth_provider.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/network/api_client.dart';
 import '../../data/models/comment_model.dart';
@@ -137,17 +136,20 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
         debugPrint('[VideoPlayer] Progression indisponible : $e');
       }
 
-      final token = context.read<AuthProvider>().token;
-      if (token == null || token.isEmpty) {
-        throw Exception('Token manquant. Veuillez vous reconnecter.');
+      // Le navigateur ne sait pas toujours ajouter Authorization à une
+      // balise vidéo. Demander un jeton court, limité à cette seule vidéo.
+      // Ne jamais placer le JWT d'accès du compte dans une URL.
+      final playbackResponse = await _apiClient.dio.post(
+        '/videos/${Uri.encodeComponent(widget.scriptId)}/playback-token',
+      );
+      final mediaToken = playbackResponse.data['token'] as String?;
+      if (mediaToken == null || mediaToken.isEmpty) {
+        throw Exception('Le serveur n’a pas délivré de jeton de lecture.');
       }
 
-      // Utiliser la même URL de base que les autres appels API.
-      // La query string transmet le token car le lecteur Web ne garantit
-      // pas l'envoi des en-têtes Authorization personnalisés.
       final streamUri = _apiClient.buildApiUri(
         'videos/${Uri.encodeComponent(widget.scriptId)}/stream',
-        queryParameters: {'token': token},
+        queryParameters: {'token': mediaToken},
       );
 
       _videoController = VideoPlayerController.networkUrl(streamUri);
