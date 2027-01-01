@@ -5,9 +5,10 @@
 
 import logging
 import os
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 
 from src.services.llm.ollama_client import OllamaClient
+from src.api.security import require_internal_service_token
 
 from .api.routes import router
 from src.api.routes import tts as tts_routes
@@ -84,7 +85,7 @@ async def health():
 
 
 @app.get("/ready")
-async def ready():
+async def ready(_: None = Depends(require_internal_service_token)):
     """Readiness probe: internal auth is configured and the selected model exists."""
     if len(os.getenv("IA_SERVICE_INTERNAL_TOKEN", "").strip()) < 32:
         raise HTTPException(
