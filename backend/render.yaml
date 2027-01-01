@@ -1,36 +1,144 @@
-# backend/render.yaml
+# ============================================================
+# GUIDE SCOLAIRE - RENDER BLUEPRINT
+#
+# Production topology:
+#   Internet -> backend API -> private IA service -> private Manim renderer
+#                     |                |
+#                     +---- PostgreSQL-+
+#                     |
+#                     +---- persistent /app/storage disk
+#
+# Change FRONTEND_ORIGIN to the exact deployed Flutter Web origin.
+# Add OPENAI_API_KEY in the IA service environment before deployment.
+#
+# Disk-backed backend runs as one instance. Move media to S3/R2-compatible
+# object storage before enabling horizontal API scaling.
+# ============================================================
 
 services:
   - type: web
-    name: elearning-backend
-    runtime: image
-    repo: https://github.com/soirfaneabdallah/guide-scolaire
-    plan: free
-    branch: main
+    name: guide-scolaire-backend
+    runtime: docker
     rootDir: backend
     dockerfilePath: ./Dockerfile
     dockerCommand: uvicorn app.main:app --host 0.0.0.0 --port 10000
+    region: frankfurt
+    plan: 1c-2g
+    healthCheckPath: /health
+    preDeployCommand: python -m alembic upgrade head
+    disk:
+      name: guide-scolaire-media
+      mountPath: /app/storage
+      sizeGB: 10
     envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: AUTO_CREATE_SCHEMA
+        value: "false"
+      - key: VIDEO_WORKER_ENABLED
+        value: "true"
+      - key: VIDEO_WORKER_POLL_SECONDS
+        value: "3"
+      - key: VIDEO_WORKER_HEARTBEAT_SECONDS
+        value: "30"
+      - key: VIDEO_WORKER_STALE_SECONDS
+        value: "900"
+      - key: MEDIA_ROOT
+        value: /app/storage
       - key: DATABASE_URL
         fromDatabase:
-          name: elearning
+          name: guide-scolaire-postgres
           property: connectionString
       - key: SECRET_KEY
         generateValue: true
-      - key: DEBUG
-        value: false
-      - key: ALLOWED_ORIGINS
-        value: https://votre-frontend.netlify.app
+      - key: IA_SERVICE_HOSTPORT
+        fromService:
+          name: guide-scolaire-ia
+          type: pserv
+          property: hostport
+      - key: IA_SERVICE_INTERNAL_TOKEN
+        fromService:
+          name: guide-scolaire-ia
+          type: pserv
+          envVarKey: IA_SERVICE_INTERNAL_TOKEN
       - key: ALGORITHM
         value: HS256
+      - key: DEBUG
+        value: "false"
       - key: ACCESS_TOKEN_EXPIRE_MINUTES
-        value: 30
+        value: "30"
       - key: REFRESH_TOKEN_EXPIRE_DAYS
-        value: 7
+        value: "7"
+      - key: ALLOWED_ORIGINS
+        value: '["https://votre-frontend.netlify.app"]'
+      - key: FRONTEND_URL
+        value: https://votre-frontend.netlify.app
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
 
-  - type: postgresql
-    name: elearning
-    plan: free
-    databaseName: elearning
-    user: elearning
+  - type: pserv
+    name: guide-scolaire-ia
+    runtime: docker
+    rootDir: ia-service
+    dockerfilePath: ./Dockerfile
+    dockerCommand: uvicorn src.main:app --host 0.0.0.0 --port 10000
+    region: frankfurt
+    plan: 1c-2g
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: AI_PROVIDER
+        value: openai-compatible
+      - key: OPENAI_BASE_URL
+        value: https://api.openai.com/v1
+      - key: OPENAI_MODEL
+        value: gpt-4o-mini
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: IA_SERVICE_INTERNAL_TOKEN
+        generateValue: true
+      - key: MANIM_RENDER_MODE
+        value: remote
+      - key: MANIM_RENDERER_HOSTPORT
+        fromService:
+          name: guide-scolaire-manim
+          type: pserv
+          property: hostport
+      - key: MANIM_RENDERER_TOKEN
+        fromService:
+          name: guide-scolaire-manim
+          type: pserv
+          envVarKey: MANIM_RENDERER_TOKEN
+      - key: MANIM_MAX_CONCURRENT_RENDERS
+        value: "1"
+      - key: LOG_LEVEL
+        value: INFO
+
+  - type: pserv
+    name: guide-scolaire-manim
+    runtime: docker
+    rootDir: manim-renderer
+    dockerfilePath: ./Dockerfile
+    dockerCommand: uvicorn app:app --host 0.0.0.0 --port 10000
+    region: frankfurt
+    plan: 2c-4g
+    envVars:
+      - key: MANIM_RENDERER_TOKEN
+        generateValue: true
+      - key: MANIM_MAX_CONCURRENT_RENDERS
+        value: "1"
+      - key: LOG_LEVEL
+        value: INFO
+
+databases:
+  - name: guide-scolaire-postgres
+    region: frankfurt
+    plan: 1g
+    databaseName: guide_scolaire
+    user: guide_scolaire
+    postgresMajorVersion: "16"
     ipAllowList: []
