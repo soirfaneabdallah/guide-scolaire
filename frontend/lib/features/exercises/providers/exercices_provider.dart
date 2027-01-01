@@ -148,6 +148,24 @@ class ExercicesProvider extends ChangeNotifier {
     return result;
   }
 
+  Future<List<ExerciseAttemptResult>> loadMyAttempts(String exerciseId) async {
+    final response = await _apiClient.get(
+      '/exercises/attempts/me',
+      queryParameters: {'exercise_id': exerciseId, 'limit': 20},
+    );
+    final data = response.data;
+    final rawItems = data is Map ? data['items'] : null;
+    if (rawItems is! List) {
+      throw const FormatException('L’historique des tentatives est invalide.');
+    }
+    return rawItems
+        .whereType<Map>()
+        .map((item) => ExerciseAttemptResult.fromJson(
+              Map<String, dynamic>.from(item),
+            ))
+        .toList();
+  }
+
   String _friendlyError(Object error) {
     if (error is DioException) {
       final status = error.response?.statusCode;
