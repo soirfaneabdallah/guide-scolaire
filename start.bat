@@ -22,11 +22,16 @@ set "BACKEND_PORT=8000"
 set "IA_PORT=8002"
 set "FRONTEND_PORT=3000"
 
-REM Jeton local partagé entre backend et ia-service pour protéger Manim.
-REM En production, définir un jeton aléatoire de 32 caractères minimum
-REM dans l'environnement des deux services (ne pas réutiliser cette valeur).
+REM Jeton temporaire cryptographiquement aleatoire, partage par les processus
+REM backend et ia-service enfants. Ne jamais inscrire de valeur fixe dans Git.
+REM En production, fournir le meme secret aleatoire via l'environnement des deux services.
 if not defined IA_SERVICE_INTERNAL_TOKEN (
-    set "IA_SERVICE_INTERNAL_TOKEN=local-dev-only-ia-render-token-change-before-deployment-2027"
+    for /f "delims=" %%A in ('powershell -NoProfile -Command "$bytes=New-Object byte[] 32; $rng=[Security.Cryptography.RandomNumberGenerator]::Create(); $rng.GetBytes($bytes); $rng.Dispose(); [Convert]::ToBase64String($bytes)"') do set "IA_SERVICE_INTERNAL_TOKEN=%%A"
+)
+if not defined IA_SERVICE_INTERNAL_TOKEN (
+    echo [ERREUR] Impossible de generer le jeton interne IA.
+    pause
+    exit /b 1
 )
 
 REM 👉 Navigateur cible : chrome, edge, firefox
