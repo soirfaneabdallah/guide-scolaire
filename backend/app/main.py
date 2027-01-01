@@ -279,7 +279,8 @@ async def ready():
         timeout = httpx.Timeout(5.0, connect=2.0)
         async with httpx.AsyncClient(timeout=timeout) as client:
             response = await client.get(
-                f"{'http://' + settings.IA_SERVICE_HOSTPORT if settings.IA_SERVICE_HOSTPORT else settings.IA_SERVICE_URL.rstrip('/')}/ready"
+                f"{'http://' + settings.IA_SERVICE_HOSTPORT if settings.IA_SERVICE_HOSTPORT else settings.IA_SERVICE_URL.rstrip('/')}/ready",
+                headers={"X-IA-Service-Token": settings.IA_SERVICE_INTERNAL_TOKEN},
             )
             response.raise_for_status()
         checks["ai_service"] = "ok"
