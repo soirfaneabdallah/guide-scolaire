@@ -13,6 +13,8 @@ class VideoScript(Base):
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     title = Column(String(255), nullable=False, index=True)
     description = Column(Text, nullable=True)
+    learning_objectives = Column(JSON, nullable=True, default=list)
+    prerequisites = Column(JSON, nullable=True, default=list)
     
     subject_id = Column(Integer, ForeignKey("subjects.id"), nullable=False, index=True)
     level = Column(String(50), nullable=False, index=True)
@@ -79,6 +81,8 @@ class VideoScript(Base):
             "id": self.id,
             "title": self.title,
             "description": self.description,
+            "learning_objectives": self.learning_objectives or [],
+            "prerequisites": self.prerequisites or [],
             "subject_id": self.subject_id,
             "level": self.level,
             "chapter": self.chapter,
