@@ -274,17 +274,32 @@ async def process_video_job(job_id: str):
         # ------------------------------------------------------------
         # ÉTAPE 4 : RENDU MP4 AVANT READY
         # ------------------------------------------------------------
+        # Atomic stage transition: a concurrent cancellation must win over
+        # the worker's move into RENDERING.
+        render_started_at = datetime.utcnow()
+        render_claimed = (
+            db.query(VideoJob)
+            .filter(
+                VideoJob.id == job_id,
+                VideoJob.status != JobStatusModel.CANCELLED,
+            )
+            .update(
+                {
+                    VideoJob.script_id: video_script.id,
+                    VideoJob.status: JobStatusModel.RENDERING,
+                    VideoJob.progress: 70,
+                    VideoJob.updated_at: render_started_at,
+                },
+                synchronize_session=False,
+            )
+        )
+        db.commit()
         db.refresh(job)
-        if job.status == JobStatusModel.CANCELLED:
+        if render_claimed != 1 or job.status == JobStatusModel.CANCELLED:
             release_quota_reservation(db, job_id)
             db.commit()
             logger.info("Job %s annulé avant le rendu multimédia.", job_id)
             return
-
-        job.script_id = video_script.id
-        job.status = JobStatusModel.RENDERING
-        job.progress = 70
-        db.commit()
 
         rendered_filename = StreamRenderer.cache_key(
             video_script.id,
