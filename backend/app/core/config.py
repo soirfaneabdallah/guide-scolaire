@@ -14,6 +14,11 @@ class Settings(BaseSettings):
     APP_NAME: str = "E-learningAI"
     APP_VERSION: str = "1.0.0"
     DEBUG: bool = False
+    AUTO_CREATE_SCHEMA: bool = True
+    VIDEO_WORKER_POLL_SECONDS: int = 3
+    VIDEO_WORKER_HEARTBEAT_SECONDS: int = 30
+    VIDEO_WORKER_STALE_SECONDS: int = 900
+    VIDEO_MAX_RETRIES: int = 2
     ENVIRONMENT: str = "development"
     ALLOWED_ORIGINS: List[str] = Field(default_factory=lambda: [
         "http://localhost:3000",
