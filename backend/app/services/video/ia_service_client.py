@@ -8,7 +8,7 @@ from typing import Optional
 from ...core.config import settings
 import httpx
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger(__name__)\nINTERNAL_IA_HEADERS = {\"X-IA-Service-Token\": settings.IA_SERVICE_INTERNAL_TOKEN}
 
 
 class IAServiceClient:
@@ -67,6 +67,7 @@ class IAServiceClient:
                         "target_duration": duration_seconds,
                         "n_scenes": n_scenes,
                     },
+                    headers=INTERNAL_IA_HEADERS,
                 )
                 resp.raise_for_status()
                 data = resp.json()
@@ -95,6 +96,7 @@ class IAServiceClient:
                 resp = await client.post(
                     f"{self.BASE_URL}/api/tts/synthesize",
                     json={"text": text, "lang": lang},
+                    headers=INTERNAL_IA_HEADERS,
                 )
                 resp.raise_for_status()
                 return resp.content
@@ -215,6 +217,7 @@ class IAServiceClient:
                         "video_title": video_title,
                         "scenes": light_scenes,
                     },
+                    headers=INTERNAL_IA_HEADERS,
                 )
                 resp.raise_for_status()
                 data = resp.json()
@@ -269,6 +272,7 @@ class IAServiceClient:
                         "scenes": light_scenes,
                         "report": report,
                     },
+                    headers=INTERNAL_IA_HEADERS,
                 )
                 resp.raise_for_status()
                 data = resp.json()
@@ -322,6 +326,7 @@ class IAServiceClient:
                         "feedback": feedback,
                         "video_title": video_title,
                     },
+                    headers=INTERNAL_IA_HEADERS,
                 )
                 resp.raise_for_status()
                 data = resp.json()
@@ -357,6 +362,7 @@ class IAServiceClient:
                             "subject": subject,
                             "concept": concept,
                         },
+                        headers=INTERNAL_IA_HEADERS,
                     )
                     resp.raise_for_status()
                     logger.info(f"✅ [IA] Miniature reçue ({len(resp.content)} octets)")
@@ -375,6 +381,7 @@ class IAServiceClient:
                 resp = await client.post(
                     f"{self.BASE_URL}/api/script/analyze-topic",
                     json={"topic": topic, "level": level},
+                    headers=INTERNAL_IA_HEADERS,
                 )
                 resp.raise_for_status()
                 return resp.json()
