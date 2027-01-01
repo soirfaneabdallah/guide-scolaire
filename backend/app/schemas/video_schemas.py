@@ -260,8 +260,12 @@ class VideoQuotaResponse(BaseModel):
     tier: str
     daily_limit_seconds: int
     daily_limit_minutes: float
+    weekly_limit_seconds: Optional[int] = None
+    monthly_limit_seconds: Optional[int] = None
     used_seconds_today: int
     used_minutes_today: float
+    used_seconds_week: int = 0
+    used_seconds_month: int = 0
     remaining_seconds: int
     remaining_minutes: float
     used_percentage: float
