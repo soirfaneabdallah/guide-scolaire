@@ -850,16 +850,10 @@ async def regenerate_thumbnail(
 
     logger.info("Thumbnail regeneration requested for script %s", script_id)
 
-    # Lancer dans un thread séparé
-    thumbnail_thread = threading.Thread(
-        target=_run_thumbnail_worker_in_thread,
-        args=(script_id,),
-        daemon=True,
-        name=f"thumbnail-{script_id[:8]}",
-    )
-    thumbnail_thread.start()
-
-    return {"message": "Génération de miniature lancée"}
+    # L'exécution est attendue afin qu'aucun thread daemon ne soit perdu
+    # lors d'un redémarrage du serveur. Le média principal reste déjà READY.
+    await _generate_thumbnail_for_script(script_id)
+    return {"message": "Traitement de la miniature terminé"}
 
 
 # ============================================================
