@@ -57,17 +57,16 @@ def _get_qwen():
 @router.post("/generate", response_model=ScriptResponse)
 async def generate_script(request: ScriptRequest):
     """
-    Génère un script pédagogique COMPLET (10-15 minutes).
+    Génère un cours vidéo adapté à la durée et au nombre de scènes demandés.
 
     Pipeline :
-    1. Planner → décompose en 10-15 scènes
-    2. Narrator → génère la narration détaillée (100-200 mots/scène)
-    3. Coder → génère le code Manim détaillé (45-90s/scène)
+    1. Planner → construit une progression et des objectifs d'apprentissage
+    2. Narrator → produit une explication adaptée à la durée de chaque scène
+    3. Coder → génère une représentation visuelle Manim de la narration
     """
     logger.info(f"📝 [Script] Demande : {request.prompt[:60]}...")
 
     try:
-        # 1. Planner (10-15 scènes)
         planner = PlannerService()
         plan = await planner.plan(
             prompt=request.prompt,
@@ -75,6 +74,7 @@ async def generate_script(request: ScriptRequest):
             level=request.level,
             language=request.language,
             target_duration=request.target_duration,
+            n_scenes=request.n_scenes,
         )
 
         if not plan.get("scenes"):
@@ -213,69 +213,43 @@ class RegenerateSceneResponse(BaseModel):
 
 @router.post("/answer", response_model=AnswerQuestionResponse)
 async def answer_question(request: AnswerQuestionRequest):
-    """
-    Répond à une question posée en commentaire.
-
-    Utilise Qwen (transformers local) si disponible, sinon fallback.
-    """
-    logger.info(
-        f"🤖 [Answer] Question sur '{request.video_title}': "
-        f"{request.question[:80]}"
-    )
-
+    """Answer a learner's question using the configured teaching model."""
     question = request.question.strip()
     if not question:
         raise HTTPException(400, detail="Question vide")
 
-    # Contexte : titres des scènes
     scene_titles = [
-        s.get("title", "") for s in request.scenes if s.get("title")
-    ]
-
-    # ---- Tentative avec Qwen ----
-    try:
-        client = _get_qwen()
-
-        # Construire le prompt pédagogique
-        full_prompt = (
-            f"Vidéo : {request.video_title}\n"
-            f"Scènes : {', '.join(scene_titles)}\n\n"
-            f"Question de l'élève : {question}\n\n"
-            f"Réponds de manière pédagogique en 3-4 phrases maximum :"
-        )
-
-        system = (
-            "Tu es un professeur particulier pour des élèves comoriens de 4ème. "
-            "Tu réponds TOUJOURS en français, en 2-3 phrases courtes. "
-            "Utilise un exemple concret quand c'est possible. "
-            "Tutoie l'élève."
-        )
-
-        # ✅ BONNE MÉTHODE : generate(prompt, system_message=...) — SYNCHRONE
-        answer = client.generate(
-            prompt=full_prompt,
-            system_message=system,
-            max_new_tokens=256,
-        )
-
-        if answer and answer.strip():
-            logger.info(f"✅ [Answer] Réponse Qwen ({len(answer)} car.)")
-            return AnswerQuestionResponse(answer=answer.strip())
-        else:
-            logger.warning("⚠️ [Answer] Qwen a retourné une réponse vide")
-
-    except Exception as e:
-        logger.warning(f"⚠️ [Answer] Qwen indisponible: {e}", exc_info=True)
-
-    # ---- Fallback (si Qwen échoue) ----
-    fallback = (
-        f"Bonne question ! Pour « {request.video_title} », "
-        f"je te conseille de revoir attentivement les scènes : "
-        f"{', '.join(scene_titles[:3])}. "
-        f"Si tu as besoin de plus de détails, reformule ta question."
+        str(scene.get("title") or "").strip()
+        for scene in request.scenes
+        if scene.get("title")
+    ][:12]
+    history = "\n".join(scene_titles)
+    system = (
+        "Tu es le tuteur pédagogique de Guide Scolaire Comores. "
+        "Tu réponds en français, avec rigueur et bienveillance, au niveau collège/lycée. "
+        "Explique le point demandé en t'appuyant uniquement sur le titre et les éléments "
+        "de cours fournis. Si les informations ne suffisent pas, dis-le clairement. "
+        "Ne prétends pas qu'une explication erronée a été corrigée si tu ne peux pas "
+        "justifier la correction. Termine par une courte question de vérification."
     )
-    logger.info("⚠️ [Answer] Réponse fallback utilisée")
-    return AnswerQuestionResponse(answer=fallback)
+    user = (
+        f"Vidéo : {request.video_title}\n"
+        f"Scènes du cours : {history or 'non renseignées'}\n\n"
+        f"Question de l'élève : {question}\n\n"
+        "Réponds de façon claire et structurée, en restant centré sur la question."
+    )
+    answer = await OllamaClient().complete(
+        system=system,
+        user=user,
+        max_tokens=400,
+        temperature=0.2,
+    )
+    if not answer or not answer.strip():
+        raise HTTPException(
+            status_code=503,
+            detail="Le tuteur ne peut pas répondre pour le moment.",
+        )
+    return AnswerQuestionResponse(answer=answer.strip())
 
 
 # ============================================================
@@ -324,34 +298,71 @@ async def identify_scene(request: IdentifySceneRequest):
 
 @router.post("/regenerate-scene", response_model=RegenerateSceneResponse)
 async def regenerate_scene(request: RegenerateSceneRequest):
-    """
-    Régénère une scène en tenant compte du feedback utilisateur.
-
-    ⚠️ Version simple : améliore la narration avec le feedback.
-    À remplacer par un vrai appel LLM plus tard.
-    """
-    logger.info(
-        f"🔧 [Regenerate] Scène {request.scene_index} "
-        f"de '{request.video_title}'"
-    )
-
-    scene = dict(request.scene)
-    idx = request.scene_index
-
-    old_narration = scene.get("narration", "")
+    """Regenerate scene content with the model; never claim a cosmetic edit is a correction."""
     feedback = request.feedback.strip()
+    if not feedback:
+        raise HTTPException(status_code=422, detail="Un commentaire de correction est requis.")
 
-    # Marquer la scène comme corrigée
-    scene["title"] = f"{scene.get('title', 'Scène')} (corrigée)"
-    scene["narration"] = (
-        f"{old_narration}\n\n"
-        f"Note : Suite à un retour d'élève ({feedback[:80]}), "
-        f"cette explication a été revue pour plus de clarté."
+    scene = dict(request.scene or {})
+    system = (
+        "Tu es un enseignant expert et un concepteur de contenus pédagogiques. "
+        "Corrige réellement le contenu signalé. Si le retour est insuffisant ou "
+        "si tu ne peux pas établir la correction, pose une question au lieu d'inventer. "
+        "Conserve le niveau scolaire et la langue du cours. Renvoie uniquement un JSON "
+        "avec les clés narration et title. La narration doit être factuellement prudente."
     )
-    scene["class_name"] = scene.get("class_name") or f"Scene{idx:02d}"
+    user = (
+        f"Cours : {request.video_title}\n"
+        f"Scène : {scene.get('title', '')}\n"
+        f"Concept : {scene.get('concept', '')}\n"
+        f"Ancienne narration : {scene.get('narration', '')}\n"
+        f"Retour de l'élève : {feedback}\n\n"
+        "Renvoie un JSON valide avec une narration corrigée et un titre concis."
+    )
+    response = await OllamaClient().complete(
+        system=system,
+        user=user,
+        max_tokens=700,
+        temperature=0.2,
+    )
+    if not response:
+        raise HTTPException(
+            status_code=503,
+            detail="Le modèle n'a pas pu proposer une correction.",
+        )
 
-    logger.info(f"✅ [Regenerate] Scène {idx} mise à jour")
+    import json
+    import re
+
+    match = re.search(r"\{.*\}", response, re.DOTALL)
+    if not match:
+        raise HTTPException(
+            status_code=502,
+            detail="Le modèle n'a pas retourné une correction structurée.",
+        )
+    try:
+        corrected = json.loads(match.group(0))
+    except json.JSONDecodeError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail="Le modèle a produit un JSON de correction invalide.",
+        ) from exc
+
+    narration = corrected.get("narration")
+    title = corrected.get("title") or scene.get("title")
+    if not isinstance(narration, str) or len(narration.strip()) < 50:
+        raise HTTPException(
+            status_code=502,
+            detail="La correction proposée est trop courte pour être validée.",
+        )
+
+    scene["title"] = str(title)[:180]
+    scene["narration"] = narration.strip()
+    scene["correction_status"] = "proposed"
+    scene["correction_feedback"] = feedback[:1000]
     return RegenerateSceneResponse(scene=scene)
+
+
 
 class AnalyzeTopicRequest(BaseModel):
     topic: str
