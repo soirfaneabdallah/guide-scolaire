@@ -8,6 +8,7 @@ class Exercice {
     required this.id,
     required this.title,
     required this.subject,
+    required this.subjectId,
     required this.subjectSlug,
     required this.description,
     required this.question,
@@ -30,6 +31,7 @@ class Exercice {
   final String id;
   final String title;
   final String subject;
+  final int subjectId;
   final String subjectSlug;
   final String description;
   final String question;
@@ -58,6 +60,7 @@ class Exercice {
       id: (json['id'] ?? '').toString(),
       title: (json['title'] ?? '').toString(),
       subject: (json['subject'] ?? '').toString(),
+      subjectId: _asInt(json['subject_id'], 0),
       subjectSlug: (json['subject_slug'] ?? '').toString(),
       description: (json['description'] ?? '').toString(),
       question: (json['question'] ?? '').toString(),
@@ -104,6 +107,7 @@ class Exercice {
       id: id,
       title: title,
       subject: subject,
+      subjectId: subjectId,
       subjectSlug: subjectSlug,
       description: description,
       question: question,
