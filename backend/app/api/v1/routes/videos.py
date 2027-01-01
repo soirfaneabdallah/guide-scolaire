@@ -59,11 +59,6 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/videos", tags=["Videos"])
 
-# Coalesce concurrent first-play requests for legacy scripts that predate
-# background MP4 rendering. New jobs publish the MP4 before status=READY.
-_STREAM_RENDER_LOCKS: dict[str, asyncio.Lock] = {}
-
-
 def _require_video_access(db: Session, script_id: str, user: User) -> VideoScript:
     video = db.query(VideoScript).filter(VideoScript.id == script_id).first()
     is_admin = str(user.role or "").lower() == "admin"
@@ -930,10 +925,11 @@ async def stream_video(
     current_user: User = Depends(get_current_user_from_query_or_header),
     db: Session = Depends(get_db),
 ):
-    """Sert le MP4 déjà préparé par le worker.
+    """Sert exclusivement un MP4 déjà préparé.
 
-    Les anciens scripts sans fichier restent compatibles : le premier appel
-    les rend une seule fois, sous verrou, puis publie le fichier atomiquement.
+    La lecture ne déclenche jamais TTS, Manim, FFmpeg ni un appel au service IA.
+    Les vidéos historiques sans MP4 doivent être préparées par la commande
+    backend/scripts/backfill_video_mp4.py avant de pouvoir être lues.
     """
     video = db.query(VideoScript).filter(VideoScript.id == script_id).first()
     if not video:
@@ -942,50 +938,34 @@ async def stream_video(
     _require_video_access(db, script_id, current_user)
     scenes = video.scenes or []
     if not scenes:
-        raise HTTPException(422, detail="Pas de scènes")
+        raise HTTPException(422, detail="Cette vidéo ne contient aucune scène.")
 
     cache_filename = StreamRenderer.cache_key(script_id, scenes)
     video_path = VIDEO_STORAGE_DIR / cache_filename
 
-    if not video_path.exists() or video_path.stat().st_size <= 0:
-        lock = _STREAM_RENDER_LOCKS.setdefault(cache_filename, asyncio.Lock())
-        async with lock:
-            if not video_path.exists() or video_path.stat().st_size <= 0:
-                temporary_path = VIDEO_STORAGE_DIR / (
-                    f".{script_id}.{uuid.uuid4().hex}.part.mp4"
-                )
-                try:
-                    renderer = StreamRenderer()
-                    success = await renderer.render_video_to_file(
-                        script_id=script_id,
-                        scenes=scenes,
-                        output_path=str(temporary_path),
-                        language=video.language or "fr",
-                    )
-                    if (
-                        not success
-                        or not temporary_path.exists()
-                        or temporary_path.stat().st_size <= 0
-                    ):
-                        raise HTTPException(
-                            status_code=500,
-                            detail="Échec du rendu de la vidéo.",
-                        )
-                    temporary_path.replace(video_path)
-                finally:
-                    temporary_path.unlink(missing_ok=True)
+    if not video_path.is_file() or video_path.stat().st_size <= 0:
+        logger.warning(
+            "MP4 absent pour la vidéo %s : lecture refusée sans lancer le rendu IA.",
+            script_id,
+        )
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Le fichier vidéo est absent. "
+                "Cette vidéo historique doit être convertie en MP4 avant lecture."
+            ),
+        )
 
     return FileResponse(
         path=str(video_path),
         media_type="video/mp4",
         filename=f"{script_id}.mp4",
         headers={
-            "Content-Disposition": f'inline; filename="{script_id}.mp4"',
+            "Content-Disposition": "inline; filename=" + script_id + ".mp4",
             "Accept-Ranges": "bytes",
             "Cache-Control": "private, max-age=3600",
         },
     )
-
 
 # ============================================================
 # DÉTAIL D'UNE VIDÉO
