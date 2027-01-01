@@ -32,7 +32,7 @@ class CoderService:
         logger.info("💻 [Coder] Scène : %s... (%ss)", concept[:60], duration)
 
         # MathTex/Tex nécessitent une distribution LaTeX installée.
-        allow_latex = shutil.which("latex") is not None
+        allow_latex = all(shutil.which(tool) for tool in ("latex", "dvisvgm"))
         system, user = build_coder_prompt(
             concept=concept,
             narration=narration,
