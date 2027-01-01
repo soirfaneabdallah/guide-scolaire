@@ -131,10 +131,10 @@ async def lifespan(app: FastAPI):
     # après un redémarrage.
     video_worker_task = None
     if settings.VIDEO_WORKER_ENABLED:
-        from .workers.video_worker import run_worker
+        from .workers.video_worker import run_worker_supervised
 
         video_worker_task = asyncio.create_task(
-            run_worker(),
+            run_worker_supervised(),
             name="durable-video-worker",
         )
         logger.info("🎬 Worker vidéo durable démarré dans le processus backend.")
