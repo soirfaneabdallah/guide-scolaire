@@ -97,19 +97,37 @@ async def process_video_job(job_id: str):
             f"status={job.status} | subject_id={job.subject_id}"
         )
 
-        if job.status == JobStatusModel.CANCELLED:
-            logger.critical(f"🚫 [VideoWorker] Job {job_id} annulé")
+        # Claim is conditional so a concurrent cancellation cannot be
+        # overwritten by the worker starting its next stage.
+        started_at = datetime.utcnow()
+        started = (
+            db.query(VideoJob)
+            .filter(
+                VideoJob.id == job_id,
+                VideoJob.status != JobStatusModel.CANCELLED,
+            )
+            .update(
+                {
+                    VideoJob.status: JobStatusModel.GENERATING_CODE,
+                    VideoJob.progress: 10,
+                    VideoJob.started_at: started_at,
+                    VideoJob.updated_at: started_at,
+                },
+                synchronize_session=False,
+            )
+        )
+        db.commit()
+        db.refresh(job)
+        if started != 1 or job.status == JobStatusModel.CANCELLED:
+            release_quota_reservation(db, job_id)
+            db.commit()
+            logger.info("Job %s annulé avant son démarrage.", job_id)
             return
 
         # ------------------------------------------------------------
         # ÉTAPE 1 : Génération du script via ia-service
         # ------------------------------------------------------------
         logger.critical(f"📝 [VideoWorker] ÉTAPE 1 : Appel ia-service...")
-
-        job.status = JobStatusModel.GENERATING_CODE
-        job.progress = 10
-        job.started_at = datetime.utcnow()
-        db.commit()
 
         # A worker may restart after the script has already been saved. Reuse
         # that immutable script instead of asking the model to generate it twice.
@@ -250,9 +268,13 @@ async def process_video_job(job_id: str):
         # ------------------------------------------------------------
         # ÉTAPE 4 : RENDU MP4 AVANT READY
         # ------------------------------------------------------------
-        # Le lecteur ne doit plus déclencher la synthèse vocale, Manim et
-        # FFmpeg. Le fichier temporaire est publié atomiquement uniquement
-        # après validation du rendu complet.
+        db.refresh(job)
+        if job.status == JobStatusModel.CANCELLED:
+            release_quota_reservation(db, job_id)
+            db.commit()
+            logger.info("Job %s annulé avant le rendu multimédia.", job_id)
+            return
+
         job.script_id = video_script.id
         job.status = JobStatusModel.RENDERING
         job.progress = 70
@@ -307,17 +329,35 @@ async def process_video_job(job_id: str):
             f"({final_video_path.stat().st_size} octets)"
         )
 
-        # ------------------------------------------------------------
-        # ÉTAPE 5 : FINALISATION DU JOB
-        # ------------------------------------------------------------
-        logger.critical(f"🏁 [VideoWorker] ÉTAPE 5 : Finalisation...")
-
-        job.status = JobStatusModel.READY
-        job.progress = 100
-        job.completed_at = datetime.utcnow()
-        job.actual_duration_seconds = int(total_duration)
-        job.script_id = video_script.id
-        job.video_url = f"/videos/{video_script.id}/stream"
+        # Final state and quota consumption are one conditional transaction.
+        # If cancellation committed first, READY must not overwrite CANCELLED.
+        completed_at = datetime.utcnow()
+        finalized = (
+            db.query(VideoJob)
+            .filter(
+                VideoJob.id == job_id,
+                VideoJob.status != JobStatusModel.CANCELLED,
+            )
+            .update(
+                {
+                    VideoJob.status: JobStatusModel.READY,
+                    VideoJob.progress: 100,
+                    VideoJob.completed_at: completed_at,
+                    VideoJob.actual_duration_seconds: int(total_duration),
+                    VideoJob.script_id: video_script.id,
+                    VideoJob.video_url: f"/videos/{video_script.id}/stream",
+                    VideoJob.updated_at: completed_at,
+                },
+                synchronize_session=False,
+            )
+        )
+        if finalized != 1:
+            db.rollback()
+            db.refresh(job)
+            release_quota_reservation(db, job_id)
+            db.commit()
+            logger.info("Job %s annulé avant la finalisation.", job_id)
+            return
 
         reservation = (
             db.query(VideoQuotaReservation)
@@ -327,9 +367,10 @@ async def process_video_job(job_id: str):
         )
         if reservation is not None and reservation.status == "reserved":
             reservation.status = "consumed"
-            reservation.updated_at = datetime.utcnow()
+            reservation.updated_at = completed_at
 
         db.commit()
+        db.refresh(job)
 
         logger.critical(
             f"✅✅✅ [VideoWorker] JOB {job_id} TERMINÉ → script {video_script.id} ✅✅✅"
