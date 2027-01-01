@@ -129,6 +129,7 @@ class OllamaClient:
             system=system_message or default_system,
             user=prompt,
             max_tokens=max_new_tokens,
+            temperature=float(kwargs.get("temperature", 0.3)),
         )
 
     # ============================================================
