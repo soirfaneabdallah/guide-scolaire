@@ -85,7 +85,9 @@ async def generate_script(request: ScriptRequest):
             )
 
         # 2. Limiter le nombre de scènes et répartir la durée demandée.
-        planned_scenes = plan["scenes"][:request.n_scenes]
+        max_scene_count = max(1, request.target_duration // 15)
+        scene_count = min(request.n_scenes, max_scene_count)
+        planned_scenes = plan["scenes"][:scene_count]
         if not planned_scenes:
             return ScriptResponse(
                 success=False,
@@ -121,6 +123,8 @@ async def generate_script(request: ScriptRequest):
                 phase=phase,
                 level=request.level,
                 narration_hint=scene_data.get("narration_hint", ""),
+                duration=scene_duration,
+                language=request.language,
             )
 
             # Code Manim adapté à la durée calculée.
