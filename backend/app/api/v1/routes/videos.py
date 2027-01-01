@@ -159,98 +159,136 @@ async def _process_video_job(job_id: str):
         job.started_at = datetime.utcnow()
         db.commit()
 
-        requested_duration = int(job.estimated_duration_seconds or 180)
-        requested_scenes = max(1, min(15, (requested_duration + 59) // 60))
-        subject = (
-            db.query(Subject).filter(Subject.id == job.subject_id).first()
-            if job.subject_id is not None
+        # A worker may restart after the script has already been saved. Reuse
+        # that immutable script instead of asking the model to generate it twice.
+        video_script = (
+            db.query(VideoScript).filter(VideoScript.id == job.script_id).first()
+            if job.script_id
             else None
         )
 
-        ia = IAServiceClient()
-        script_data = await ia.generate_script(
-            prompt=job.prompt_context,
-            duration_seconds=requested_duration,
-            n_scenes=requested_scenes,
-            subject=subject.name if subject else "Général",
-            level=job.level or "4ème",
-            language=job.language or "fr",
-        )
-
-        if not script_data or not script_data.get("scenes"):
-            logger.critical(f"❌ [VideoWorker] ia-service n'a pas retourné de script")
-            job.status = JobStatusModel.FAILED
-            job.error_message = "Le service pédagogique n'a pas pu générer le script."
-            job.error_code = "IA_SERVICE_FAILED"
-            _release_quota_reservation(db, job_id)
-            db.commit()
-            return
-
-        scenes = script_data["scenes"]
-        logger.critical(f"✅ [VideoWorker] Script reçu : {len(scenes)} scènes")
-
-        if len(scenes) > requested_scenes:
-            scenes = scenes[:requested_scenes]
-
-        # ------------------------------------------------------------
-        # ÉTAPE 2 : Enrichir les scènes
-        # ------------------------------------------------------------
-        logger.critical(f"🎨 [VideoWorker] ÉTAPE 2 : Enrichissement...")
-
-        enriched_scenes = []
-        for i, scene in enumerate(scenes):
-            manim_code = scene.get("manim_code", "")
-            class_name = (
-                scene.get("class_name")
-                or _extract_class_name(manim_code, f"Scene{i:02d}")
+        if video_script is not None and video_script.scenes:
+            enriched_scenes = video_script.scenes
+            script_data = {
+                "title": video_script.title,
+                "description": video_script.description,
+            }
+            total_duration = sum(
+                float(scene.get("estimated_duration", 60))
+                for scene in enriched_scenes
+            )
+            logger.info(
+                "Reprise du rendu pour le script existant %s (%s scènes).",
+                video_script.id,
+                len(enriched_scenes),
+            )
+        else:
+            requested_duration = int(job.estimated_duration_seconds or 180)
+            requested_scenes = max(1, min(15, (requested_duration + 59) // 60))
+            subject = (
+                db.query(Subject).filter(Subject.id == job.subject_id).first()
+                if job.subject_id is not None
+                else None
             )
 
-            enriched_scenes.append({
-                "id": scene.get("id", f"scene_{i+1}"),
-                "order": scene.get("order", i + 1),
-                "title": scene.get("title", f"Scène {i+1}"),
-                "concept": scene.get("concept", job.prompt_context),
-                "narration": scene.get("narration", ""),
-                "manim_code": manim_code,
-                "class_name": class_name,
-                "estimated_duration": scene.get("estimated_duration", 60),
-            })
+            ia = IAServiceClient()
+            script_data = await ia.generate_script(
+                prompt=job.prompt_context,
+                duration_seconds=requested_duration,
+                n_scenes=requested_scenes,
+                subject=subject.name if subject else "Général",
+                level=job.level or "4ème",
+                language=job.language or "fr",
+            )
 
-        # ------------------------------------------------------------
-        # ÉTAPE 3 : Création du VideoScript
-        # ------------------------------------------------------------
-        logger.critical(f"💾 [VideoWorker] ÉTAPE 3 : Création du VideoScript...")
+            db.refresh(job)
+            if job.status == JobStatusModel.CANCELLED:
+                _release_quota_reservation(db, job_id)
+                db.commit()
+                logger.info("Job %s annulé pendant la génération du script.", job_id)
+                return
 
-        job.status = JobStatusModel.SYNTHESIZING
-        job.progress = 60
-        db.commit()
+            if not script_data or not script_data.get("scenes"):
+                logger.error("Le service pédagogique n'a pas retourné de scènes pour %s.", job_id)
+                job.status = JobStatusModel.FAILED
+                job.error_message = "Le service pédagogique n'a pas pu générer le script."
+                job.error_code = "IA_SERVICE_FAILED"
+                _release_quota_reservation(db, job_id)
+                db.commit()
+                return
 
-        total_duration = sum(
-            float(s.get("estimated_duration", 60)) for s in enriched_scenes
-        )
-        estimated_duration = job.estimated_duration_seconds or int(total_duration)
+            scenes = script_data["scenes"]
+            logger.info("Script reçu pour %s : %s scènes.", job_id, len(scenes))
+            if len(scenes) > requested_scenes:
+                scenes = scenes[:requested_scenes]
 
-        video_script = VideoScript(
-            created_by=job.user_id,
-            subject_id=getattr(job, "subject_id", None),
-            title=script_data.get("title", job.prompt_context[:100]),
-            description=script_data.get("description"),
-            level=getattr(job, "level", None) or "4ème",
-            chapter="",
-            tags=[],
-            thumbnail_url=None,
-            thumbnail_prompt=None,
-            scenes=enriched_scenes,
-            scene_count=len(enriched_scenes),
-            estimated_duration_seconds=estimated_duration,
-            language=getattr(job, "language", None) or "fr",
-            is_validated=False,
-            is_generated=True,
-            version=1,
-        )
-        db.add(video_script)
-        db.commit()
-        db.refresh(video_script)
+            enriched_scenes = []
+            for i, scene in enumerate(scenes):
+                manim_code = scene.get("manim_code", "")
+                class_name = (
+                    scene.get("class_name")
+                    or _extract_class_name(manim_code, f"Scene{i:02d}")
+                )
+                enriched_scenes.append({
+                    "id": scene.get("id", f"scene_{i+1}"),
+                    "order": scene.get("order", i + 1),
+                    "title": scene.get("title", f"Scène {i+1}"),
+                    "concept": scene.get("concept", job.prompt_context),
+                    "narration": scene.get("narration", ""),
+                    "manim_code": manim_code,
+                    "class_name": class_name,
+                    "estimated_duration": scene.get("estimated_duration", 60),
+                })
+
+            total_duration = sum(
+                float(scene.get("estimated_duration", 60))
+                for scene in enriched_scenes
+            )
+            if not enriched_scenes or total_duration <= 0:
+                raise RuntimeError("Le script pédagogique ne contient aucune scène valide.")
+            if total_duration > requested_duration + 2:
+                raise RuntimeError(
+                    "La durée du script dépasse la durée réservée au quota."
+                )
+
+            job.status = JobStatusModel.SYNTHESIZING
+            job.progress = 60
+            db.commit()
+
+            video_script = VideoScript(
+                created_by=job.user_id,
+                subject_id=job.subject_id,
+                title=script_data.get("title", job.prompt_context[:100]),
+                description=script_data.get("description"),
+                level=job.level or "4ème",
+                chapter="",
+                tags=[],
+                thumbnail_url=None,
+                thumbnail_prompt=None,
+                scenes=enriched_scenes,
+                scene_count=len(enriched_scenes),
+                estimated_duration_seconds=int(total_duration),
+                language=job.language or "fr",
+                is_validated=False,
+                is_generated=True,
+                version=1,
+            )
+            db.add(video_script)
+            db.flush()
+
+            # Persist the script reference in the same transaction as its row.
+            # A restarted worker can then resume rendering this exact script.
+            job.script_id = video_script.id
+            db.commit()
+            db.refresh(video_script)
+
+            logger.info(
+                "VideoScript %s persisté (%s scènes, %.0f secondes).",
+                video_script.id,
+                len(enriched_scenes),
+                total_duration,
+            )
+
 
         logger.critical(
             f"✅✅✅ [VideoWorker] VideoScript CRÉÉ : {video_script.id} "
@@ -273,40 +311,44 @@ async def _process_video_job(job_id: str):
             enriched_scenes,
         )
         final_video_path = VIDEO_STORAGE_DIR / rendered_filename
-        temporary_video_path = VIDEO_STORAGE_DIR / (
-            f".{video_script.id}.{uuid.uuid4().hex}.part.mp4"
-        )
 
-        renderer = StreamRenderer()
-        render_success = await renderer.render_video_to_file(
-            script_id=video_script.id,
-            scenes=enriched_scenes,
-            output_path=str(temporary_video_path),
-            language=job.language or "fr",
-        )
-
-        if (
-            not render_success
-            or not temporary_video_path.exists()
-            or temporary_video_path.stat().st_size <= 0
-        ):
-            raise RuntimeError(
-                "Le rendu MP4 est incomplet ou n'a produit aucun fichier."
+        if not final_video_path.is_file() or final_video_path.stat().st_size <= 0:
+            temporary_video_path = VIDEO_STORAGE_DIR / (
+                f".{video_script.id}.{uuid.uuid4().hex}.part.mp4"
+            )
+            renderer = StreamRenderer()
+            render_success = await renderer.render_video_to_file(
+                script_id=video_script.id,
+                scenes=enriched_scenes,
+                output_path=str(temporary_video_path),
+                language=job.language or "fr",
             )
 
-        # Une annulation peut arriver pendant le rendu. Ne jamais publier
-        # le média ni remplacer CANCELLED par READY dans ce cas.
-        db.refresh(job)
-        if job.status == JobStatusModel.CANCELLED:
-            temporary_video_path.unlink(missing_ok=True)
-            temporary_video_path = None
-            _release_quota_reservation(db, job_id)
-            db.commit()
-            logger.info("Job vidéo %s annulé avant publication du MP4.", job_id)
-            return
+            if (
+                not render_success
+                or not temporary_video_path.is_file()
+                or temporary_video_path.stat().st_size <= 0
+            ):
+                raise RuntimeError(
+                    "Le rendu MP4 est incomplet ou n'a produit aucun fichier."
+                )
 
-        temporary_video_path.replace(final_video_path)
-        temporary_video_path = None
+            db.refresh(job)
+            if job.status == JobStatusModel.CANCELLED:
+                temporary_video_path.unlink(missing_ok=True)
+                temporary_video_path = None
+                _release_quota_reservation(db, job_id)
+                db.commit()
+                logger.info("Job %s annulé pendant le rendu multimédia.", job_id)
+                return
+
+            temporary_video_path.replace(final_video_path)
+            temporary_video_path = None
+        else:
+            logger.info(
+                "MP4 final déjà présent pour le script %s; reprise sans nouveau rendu.",
+                video_script.id,
+            )
 
         logger.critical(
             f"✅ [VideoWorker] MP4 prêt : {final_video_path} "
