@@ -5,6 +5,7 @@ from typing import List, Optional
 class Settings(BaseSettings):
     DATABASE_URL: str = "sqlite:///./guide_scolaire.db"
     IA_SERVICE_URL: str = "http://localhost:8002"
+    IA_SERVICE_HOSTPORT: Optional[str] = None
     IA_SERVICE_INTERNAL_TOKEN: str = ""
     SECRET_KEY: str = "DEV_ONLY_CHANGE_ME_WITH_A_RANDOM_SECRET"
     ALGORITHM: str = "HS256"
