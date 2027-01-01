@@ -9,7 +9,6 @@ import 'package:video_player/video_player.dart';
 
 import '../../../auth/providers/auth_provider.dart';
 import '../../../../core/constants/app_colors.dart';
-import '../../../../core/config/environment.dart';
 import '../../../../core/network/api_client.dart';
 import '../../data/models/comment_model.dart';
 import '../../data/repositories/video_player_repository.dart';
@@ -52,6 +51,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   String? _playerError;
 
   late VideoRepository _videoRepository;
+  late ApiClient _apiClient;
   Timer? _progressSyncTimer;
   double _resumePositionSeconds = 0;
   double _watchedSeconds = 0;
@@ -94,8 +94,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   }
 
   void _initProvider() {
-    final apiClient = context.read<ApiClient>();
-    _videoRepository = VideoRepository(apiClient: apiClient);
+    _apiClient = context.read<ApiClient>();
+    _videoRepository = VideoRepository(apiClient: _apiClient);
     _provider = VideoPlayerProvider(
       repository: VideoPlayerRepository(apiClient: apiClient),
       scriptId: widget.scriptId,
@@ -145,9 +145,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
       // Utiliser la même URL de base que les autres appels API.
       // La query string transmet le token car le lecteur Web ne garantit
       // pas l'envoi des en-têtes Authorization personnalisés.
-      final streamUri = Uri.parse(
-        '${EnvironmentConfig.baseUrl}/api/v1/videos/${Uri.encodeComponent(widget.scriptId)}/stream',
-      ).replace(queryParameters: {'token': token});
+      final streamUri = _apiClient.buildApiUri(
+        'videos/${Uri.encodeComponent(widget.scriptId)}/stream',
+        queryParameters: {'token': token},
+      );
 
       _videoController = VideoPlayerController.networkUrl(streamUri);
 
