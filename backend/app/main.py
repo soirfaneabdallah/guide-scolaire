@@ -66,12 +66,10 @@ Base.metadata.create_all(bind=engine)
 
 async def _cleanup_video_cache_periodically():
     """
-    Supprime les MP4 du cache vidéo plus vieux que le TTL (1h).
+    Nettoie uniquement l'ancien cache temporaire de rendu (TTL d'une heure).
 
-    ⚠️ Les vidéos sont générées à la volée et mises en cache temporaire
-    dans /tmp pour permettre une lecture fluide (barre de progression,
-    seek, Range requests). Ce job garantit qu'aucun fichier ne reste
-    indéfiniment.
+    Les MP4 définitifs sont stockés dans storage/videos et ne sont pas
+    supprimés par ce nettoyage : le streaming les sert directement.
     """
     # Import local pour éviter les imports circulaires au démarrage
     from .services.video.stream_renderer import StreamRenderer
