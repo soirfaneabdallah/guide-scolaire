@@ -16,7 +16,7 @@ class VideoQuotaReservation(Base):
         UniqueConstraint("user_id", "idempotency_key", name="uq_video_quota_reservation_idempotency"),
     )
 
-    id = Column(Integer, primary_key=True, index=True)
+    id = Column(Integer, primary_key=True)
     job_id = Column(
         String(36),
         ForeignKey("video_jobs.id", ondelete="CASCADE"),
