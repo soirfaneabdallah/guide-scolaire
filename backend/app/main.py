@@ -14,7 +14,7 @@ import httpx
 from .core.config import settings
 from .core.security_middleware import SecurityHeadersAndRateLimitMiddleware
 from .core.database import SessionLocal, engine, Base
-from .core.paths import UPLOADS_DIR
+from .core.paths import UPLOADS_DIR, COVERS_DIR, THUMBNAILS_DIR
 from .api.v1.routes.auth import router as auth_router
 from .api.v1.routes.chat import router as chat_router
 from .api.v1.routes.subjects import router as subjects_router
@@ -196,7 +196,18 @@ app.add_middleware(
 # FICHIERS STATIQUES
 # ============================================================
 
-app.mount("/uploads", StaticFiles(directory=str(UPLOADS_DIR)), name="uploads")
+# Only public visual assets are served statically. PDFs live in private storage
+# and are delivered by the authenticated /books/{id}/file endpoint.
+app.mount(
+    "/uploads/covers",
+    StaticFiles(directory=str(COVERS_DIR)),
+    name="book-covers",
+)
+app.mount(
+    "/uploads/thumbnails",
+    StaticFiles(directory=str(THUMBNAILS_DIR)),
+    name="video-thumbnails",
+)
 
 
 # ============================================================
