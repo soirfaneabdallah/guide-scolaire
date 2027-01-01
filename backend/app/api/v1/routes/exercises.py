@@ -96,8 +96,9 @@ def _exercise_payload(
     attempt_count: int = 0,
     is_completed: bool = False,
     last_score: Optional[float] = None,
+    include_teacher_fields: bool = False,
 ) -> dict:
-    return {
+    payload = {
         "id": exercise.id,
         "title": exercise.title,
         "description": exercise.description or "",
@@ -120,6 +121,15 @@ def _exercise_payload(
         "publication_status": exercise.status,
         "created_at": exercise.created_at.isoformat() if exercise.created_at else None,
     }
+    if include_teacher_fields:
+        payload.update({
+            "correct_answer": exercise.correct_answer,
+            "accepted_answers": exercise.accepted_answers or [],
+            "numeric_tolerance": exercise.numeric_tolerance,
+            "explanation": exercise.explanation or "",
+            "publication_status": exercise.status,
+        })
+    return payload
 
 
 def _attempt_payload(attempt: ExerciseAttempt, exercise: Exercise) -> dict:
@@ -211,6 +221,27 @@ def list_exercises(
         count, mastered, score = stats.get(exercise.id, (0, False, None))
         items.append(_exercise_payload(exercise, count, mastered, float(score) if score is not None else None))
     return {"items": items, "total": total, "limit": limit, "offset": offset}
+
+
+@router.get("/drafts/mine")
+def list_my_exercise_drafts(
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    """List drafts that the current teacher is authorized to resume."""
+    _require_staff(current_user)
+    query = db.query(Exercise).filter(Exercise.status == "draft")
+    if str(current_user.role or "").casefold() != "admin":
+        query = query.filter(Exercise.created_by == current_user.id)
+
+    drafts = query.order_by(Exercise.updated_at.desc(), Exercise.created_at.desc()).limit(100).all()
+    return {
+        "items": [
+            _exercise_payload(exercise, include_teacher_fields=True)
+            for exercise in drafts
+        ],
+        "total": len(drafts),
+    }
 
 
 @router.get("/progress/me")
@@ -379,6 +410,52 @@ def create_exercise(
     return {
         **_exercise_payload(exercise),
         "message": "Exercice enregistré comme brouillon. Publiez-le après vérification.",
+    }
+
+
+@router.put("/{exercise_id}")
+def update_exercise_draft(
+    exercise_id: str,
+    payload: ExerciseCreate,
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    """Edit an existing draft. Published exercise content is immutable here."""
+    _require_staff(current_user)
+    exercise = db.query(Exercise).filter(Exercise.id == exercise_id).with_for_update().first()
+    if exercise is None:
+        raise HTTPException(status_code=404, detail="Brouillon introuvable.")
+    if exercise.created_by != current_user.id and str(current_user.role or "").casefold() != "admin":
+        raise HTTPException(status_code=403, detail="Vous ne pouvez pas modifier ce brouillon.")
+    if exercise.status != "draft":
+        raise HTTPException(status_code=409, detail="Seuls les brouillons peuvent être modifiés.")
+
+    _validate_answer_configuration(payload)
+    subject = db.query(Subject).filter(Subject.id == payload.subject_id).first()
+    if subject is None:
+        raise HTTPException(status_code=404, detail="Matière introuvable.")
+
+    exercise.subject_id = payload.subject_id
+    exercise.title = payload.title.strip()
+    exercise.description = payload.description.strip()
+    exercise.question = payload.question.strip()
+    exercise.level = payload.level.strip()
+    exercise.difficulty = payload.difficulty
+    exercise.answer_type = payload.answer_type
+    exercise.choices = [item.strip() for item in payload.choices if item.strip()]
+    exercise.correct_answer = (payload.correct_answer or "").strip() or None
+    exercise.accepted_answers = [item.strip() for item in payload.accepted_answers if item.strip()]
+    exercise.numeric_tolerance = payload.numeric_tolerance
+    exercise.hints = [item.strip() for item in payload.hints if item.strip()]
+    exercise.explanation = payload.explanation.strip()
+    exercise.points = payload.points
+    exercise.time_limit_seconds = payload.time_limit_seconds
+
+    db.commit()
+    db.refresh(exercise)
+    return {
+        **_exercise_payload(exercise, include_teacher_fields=True),
+        "message": "Brouillon mis à jour. Relisez-le avant publication.",
     }
 
 
