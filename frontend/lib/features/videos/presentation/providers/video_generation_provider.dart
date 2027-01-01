@@ -2,6 +2,7 @@
 
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:dio/dio.dart';
 import '../../../../core/network/api_client.dart';
 import '../../data/models/video_analysis.dart';
 import '../../data/models/video_quota_model.dart';
@@ -114,6 +115,8 @@ class VideoGenerationProvider extends ChangeNotifier {
   Timer? _pollingTimer;
   Timer? _elapsedTimer;
   int _elapsedSeconds = 0;
+  bool _isStartingGeneration = false;
+  bool _isCheckingStatus = false;
 
   // Quota
   VideoQuotaModel? _quota;
@@ -314,49 +317,72 @@ class VideoGenerationProvider extends ChangeNotifier {
   // ============================================================
 
   Future<void> startGeneration() async {
+    if (_isStartingGeneration || _step.isGenerating) return;
+    if (_topic.trim().isEmpty) {
+      _error = 'Saisis un sujet';
+      notifyListeners();
+      return;
+    }
     if (!hasEnoughQuota(_durationSeconds)) {
       _error = 'Quota insuffisant pour cette durée';
       notifyListeners();
       return;
     }
 
+    _isStartingGeneration = true;
     _step = GenerationStep.generating;
     _error = null;
     _generationProgress = 0;
-    _generationStatus = 'Lancement...';
+    _generationStatus = 'Enregistrement de la demande...';
     _logs.clear();
     _elapsedSeconds = 0;
     _scriptId = null;
+    _jobId = null;
 
     _addLog('Lancement de la génération', LogLevel.info);
     notifyListeners();
-
     _startElapsedTimer();
 
     try {
+      // Une même clé est réutilisée par le serveur si la requête est répétée
+      // à cause d'une réponse réseau perdue.
+      final idempotencyKey =
+          'video-$subjectId-${DateTime.now().microsecondsSinceEpoch}';
+
       final response = await apiClient.dio.post(
         '/videos/generate',
         data: {
-          'prompt': _topic,
+          'prompt': _topic.trim(),
           'subject_id': subjectId,
           'level': _level,
           'duration_seconds': _durationSeconds,
-          'answers': _userAnswers,
+          'answers': Map<String, String>.from(_userAnswers),
         },
+        options: Options(
+          headers: {'Idempotency-Key': idempotencyKey},
+        ),
       );
 
-      _jobId = response.data['job_id'];
-      _addLog('Job créé : $_jobId', LogLevel.success);
+      final jobId = response.data['job_id'] as String?;
+      if (jobId == null || jobId.trim().isEmpty) {
+        throw StateError("Le serveur n'a pas retourné d'identifiant de job.");
+      }
+
+      _jobId = jobId.trim();
+      _generationStatus = 'Demande enregistrée. En attente du worker...';
+      _addLog('Job enregistré : $_jobId', LogLevel.success);
       notifyListeners();
 
       _startPolling();
-
+      await _checkStatus();
     } catch (e) {
       _error = 'Erreur de lancement : $e';
       _addLog('Erreur : $e', LogLevel.error);
       _step = GenerationStep.error;
       _stopTimers();
       notifyListeners();
+    } finally {
+      _isStartingGeneration = false;
     }
   }
 
@@ -370,17 +396,28 @@ class VideoGenerationProvider extends ChangeNotifier {
     }
 
     try {
-      await apiClient.dio.delete('/videos/job/$_jobId');
-      _addLog('Génération annulée', LogLevel.warning);
-    } catch (e) {
-      debugPrint('❌ Erreur annulation : $e');
-      _addLog('Erreur annulation : $e', LogLevel.error);
-    } finally {
+      final response = await apiClient.dio.delete('/videos/job/$_jobId');
+      final status = response.data is Map
+          ? response.data['status'] as String?
+          : null;
+
+      if (status == 'ready' || status == 'failed') {
+        _addLog('Le traitement était déjà terminé.', LogLevel.warning);
+        await _checkStatus();
+        return;
+      }
+
+      _addLog('Annulation demandée', LogLevel.warning);
       _stopTimers();
       _jobId = null;
       _step = GenerationStep.idle;
       _generationProgress = 0;
       _generationStatus = '';
+      notifyListeners();
+    } catch (e) {
+      // Keep polling and retain the job id: the backend may still be working.
+      debugPrint('Erreur annulation : $e');
+      _addLog('Impossible de confirmer l’annulation : $e', LogLevel.error);
       notifyListeners();
     }
   }
@@ -398,22 +435,22 @@ class VideoGenerationProvider extends ChangeNotifier {
   }
 
   Future<void> _checkStatus() async {
-    if (_jobId == null) return;
+    final currentJobId = _jobId;
+    if (currentJobId == null || _isCheckingStatus) return;
 
+    _isCheckingStatus = true;
     try {
       final response = await apiClient.dio.get(
-        '/videos/status/$_jobId',
+        '/videos/status/$currentJobId',
       );
+      if (_jobId != currentJobId) return;
 
       final status = response.data['status'] as String?;
-      final progress = response.data['progress'] as int? ?? 0;
+      final progress = (response.data['progress'] as num?)?.toInt() ?? 0;
 
-      _generationProgress = progress;
+      _generationProgress = progress.clamp(0, 100);
       _generationStatus = _statusLabel(status, progress);
-
-      // 🆕 Mettre à jour _step selon le statut backend
       _step = _mapStatusToStep(status);
-
       notifyListeners();
 
       if (_shouldLogStatus(status, progress)) {
@@ -428,7 +465,7 @@ class VideoGenerationProvider extends ChangeNotifier {
         if (scriptId == null || scriptId.trim().isEmpty) {
           _stopTimers();
           _error =
-              'Le serveur a terminé la génération sans retourner l’identifiant de la vidéo.';
+              'Le serveur a terminé sans retourner l’identifiant de la vidéo.';
           _step = GenerationStep.error;
           _addLog(_error!, LogLevel.error);
           notifyListeners();
@@ -441,17 +478,26 @@ class VideoGenerationProvider extends ChangeNotifier {
         _generationProgress = 100;
         _addLog('Vidéo prête !', LogLevel.success);
         notifyListeners();
-        refreshQuota();
+        unawaited(refreshQuota());
       } else if (status == 'failed') {
         _stopTimers();
-        _error = response.data['error_message'] ?? 'Erreur inconnue';
+        _error = (response.data['error_message'] as String?) ??
+            'La génération a échoué.';
         _step = GenerationStep.error;
         _addLog('Échec : $_error', LogLevel.error);
         notifyListeners();
+      } else if (status == 'cancelled') {
+        _stopTimers();
+        _error = 'La génération a été annulée.';
+        _step = GenerationStep.error;
+        _addLog(_error!, LogLevel.warning);
+        notifyListeners();
       }
-
     } catch (e) {
-      debugPrint('❌ Erreur polling : $e');
+      debugPrint('Erreur de suivi du job vidéo : $e');
+      // Transient errors must not terminate the polling loop.
+    } finally {
+      _isCheckingStatus = false;
     }
   }
 
@@ -471,6 +517,7 @@ class VideoGenerationProvider extends ChangeNotifier {
       case 'ready':
         return GenerationStep.ready;
       case 'failed':
+      case 'cancelled':
         return GenerationStep.error;
       default:
         return GenerationStep.generating;
