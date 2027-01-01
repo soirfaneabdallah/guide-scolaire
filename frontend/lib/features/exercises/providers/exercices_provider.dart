@@ -71,6 +71,7 @@ class ExercicesProvider extends ChangeNotifier {
       if (subjectId != null) query['subject_id'] = subjectId;
       if (level != null && level.trim().isNotEmpty) query['level'] = level.trim();
       if (includeDrafts) query['include_drafts'] = true;
+      query['limit'] = 100;
 
       final response = await _apiClient.get('/exercises', queryParameters: query);
       final data = response.data;
