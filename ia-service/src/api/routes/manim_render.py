@@ -41,8 +41,9 @@ async def render_manim(
 
     Retourne directement les bytes MP4 (Content-Type: video/mp4).
 
-    ⚠️ Le code est validé AST avant rendu.
-    ⚠️ Aucun fichier n'est stocké de façon permanente.
+    Le point d'entrée exige un jeton de service-à-service.
+    ATTENTION : le code Python Manim est encore exécuté localement par le
+    processus IA ; le jeton ne constitue pas une sandbox OS.
     """
     expected_token = os.environ.get("IA_SERVICE_INTERNAL_TOKEN", "").strip()
     if not expected_token:
