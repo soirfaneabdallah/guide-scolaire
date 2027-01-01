@@ -9,6 +9,8 @@ from typing import Dict, Any, Optional, List
 
 from ..core.config import settings
 
+INTERNAL_IA_HEADERS = {"X-IA-Service-Token": settings.IA_SERVICE_INTERNAL_TOKEN}
+
 logger = logging.getLogger(__name__)
 
 
@@ -134,7 +136,7 @@ class IAClient:
 
         try:
             async with httpx.AsyncClient(timeout=self.timeout) as client:
-                response = await client.post(url, json=payload)
+                response = await client.post(url, json=payload, headers=INTERNAL_IA_HEADERS)
                 response.raise_for_status()
                 data = response.json()
             if not isinstance(data, dict) or not data.get("system_prompt") or not data.get("user_prompt"):
