@@ -43,14 +43,15 @@ def grade_answer(
             ),
         }
 
-    if not correct_answer:
-        raise ValueError("La correction de cet exercice n'est pas configurée.")
-
     if answer_type == "single_choice":
+        if not correct_answer:
+            raise ValueError("La correction de cet exercice n'est pas configurée.")
         is_correct = normalize_text(answer) == normalize_text(correct_answer)
     elif answer_type == "short_text":
         expected = [correct_answer, *(accepted_answers or [])]
         normalized_expected = {normalize_text(item) for item in expected if item}
+        if not normalized_expected:
+            raise ValueError("La correction de cet exercice n'est pas configurée.")
         is_correct = normalize_text(answer) in normalized_expected
     elif answer_type == "numeric":
         try:
