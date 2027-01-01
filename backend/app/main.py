@@ -22,6 +22,7 @@ from .api.v1.routes.books import router as books_router
 from .api.v1.routes.agent import router as agent_router
 from .api.v1.routes.videos import router as videos_router
 from .api.v1.routes.video_comments import router as video_comments_router
+from .api.v1.routes.exercises import router as exercises_router
 from .repositories.subject_repository import SubjectRepository
 from .models import *  # noqa: F401,F403
 
@@ -221,6 +222,7 @@ app.include_router(books_router, prefix="/api/v1")
 app.include_router(agent_router, prefix="/api/v1", tags=["Agent"])
 app.include_router(videos_router, prefix="/api/v1", tags=["Videos"])
 app.include_router(video_comments_router, prefix="/api/v1", tags=["Video Comments"])
+app.include_router(exercises_router, prefix="/api/v1", tags=["Exercices pédagogiques"])
 
 # ============================================================
 # ENDPOINTS DE BASE
