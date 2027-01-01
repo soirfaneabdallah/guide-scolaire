@@ -82,13 +82,21 @@ REM ------------------------- IA service -------------------------
 echo [INFO] Demarrage du service IA sur le port %IA_PORT%...
 start "Guide Scolaire - IA" /D "%IA_DIR%" cmd /k "call .env\Scripts\activate.bat && set OLLAMA_BASE_URL=http://127.0.0.1:11434 && uvicorn src.main:app --host 127.0.0.1 --port %IA_PORT%"
 
-REM ------------------------- Backend API -------------------------
-echo [INFO] Demarrage du backend API sur le port %BACKEND_PORT%...
-start "Guide Scolaire - API" /D "%BACKEND_DIR%" cmd /k "call .env\Scripts\activate.bat && set IA_SERVICE_URL=http://127.0.0.1:%IA_PORT% && uvicorn app.main:app --host 127.0.0.1 --port %BACKEND_PORT%"
+REM ------------------------- Database migrations -------------------------
+echo [INFO] Application des migrations de base de donnees...
+pushd "%BACKEND_DIR%"
+call .env\Scripts\activate.bat
+python -m alembic upgrade head
+if errorlevel 1 (
+    echo [ERREUR] Les migrations de base de donnees ont echoue.
+    popd
+    goto :fail
+)
+popd
 
-REM ------------------------- Durable video worker -------------------------
-echo [INFO] Demarrage du worker video persistant...
-start "Guide Scolaire - Video Worker" /D "%BACKEND_DIR%" cmd /k "call .env\Scripts\activate.bat && set IA_SERVICE_URL=http://127.0.0.1:%IA_PORT% && set VIDEO_WORKER_POLL_SECONDS=3 && python -m app.workers.video_worker"
+REM ------------------------- Backend API + durable video worker -------------------------
+echo [INFO] Demarrage du backend API et de son worker video sur le port %BACKEND_PORT%...
+start "Guide Scolaire - API" /D "%BACKEND_DIR%" cmd /k "call .env\Scripts\activate.bat && set IA_SERVICE_URL=http://127.0.0.1:%IA_PORT% && uvicorn app.main:app --host 127.0.0.1 --port %BACKEND_PORT%"
 
 REM ------------------------- Flutter -------------------------
 echo [INFO] Demarrage de Flutter Web sur le port %FRONTEND_PORT%...
@@ -104,7 +112,7 @@ echo   Backend health  : http://localhost:%BACKEND_PORT%/health
 echo   IA service      : http://localhost:%IA_PORT%
 echo   IA health       : http://localhost:%IA_PORT%/health
 echo   Ollama          : http://127.0.0.1:11434
-echo   Worker video    : file backend/app/workers/video_worker.py
+echo   Worker video    : integre au backend (file durable en base)
 echo.
 echo   Quatre fenetres de service sont ouvertes.
 echo   Pour tout arreter, ferme les fenetres de service.
