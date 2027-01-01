@@ -149,7 +149,7 @@ Les erreurs retournées à l'élève sont compréhensibles. Les détails techniq
 
 ### À construire avant de considérer la plateforme scolaire complète
 
-1. Gestion complète des brouillons enseignants déjà enregistrés : liste, reprise, modification, versionnement et archivage.
+1. Versionnement et archivage des exercices, avec historique des révisions publiées.
 2. Vraies entités de cours/leçons, objectifs, prérequis, chapitres et séquences.
 3. Référentiel des programmes comoriens avec documents officiels versionnés et validation des enseignants.
 4. Gestion des établissements, classes et inscriptions.
