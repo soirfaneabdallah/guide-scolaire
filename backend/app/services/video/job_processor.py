@@ -234,6 +234,8 @@ async def process_video_job(job_id: str):
                 subject_id=job.subject_id,
                 title=script_data.get("title", job.prompt_context[:100]),
                 description=script_data.get("description"),
+                learning_objectives=script_data.get("learning_objectives", []),
+                prerequisites=script_data.get("prerequisites", []),
                 level=job.level or "4ème",
                 chapter="",
                 tags=[],
