@@ -559,6 +559,10 @@ class _DashboardSubjectViewState extends State<DashboardSubjectView> {
 
   void _openVideo(VideoScript video) {
     final scriptId = video.id.trim();
+    debugPrint(
+      '[DashboardSubjectView] Clic vidéo reçu: '
+      'title="${video.title}", scriptId="$scriptId"',
+    );
     if (scriptId.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
