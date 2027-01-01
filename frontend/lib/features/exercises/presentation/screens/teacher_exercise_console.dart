@@ -29,6 +29,7 @@ class _TeacherExerciseConsoleState extends State<TeacherExerciseConsole> {
 
   List<Map<String, dynamic>> _subjects = [];
   List<Map<String, dynamic>> _pendingReviews = [];
+  List<Map<String, dynamic>> _drafts = [];
   int? _subjectId;
   String _difficulty = 'medium';
   String _answerType = 'short_text';
@@ -36,8 +37,10 @@ class _TeacherExerciseConsoleState extends State<TeacherExerciseConsole> {
   String? _draftTitle;
   String? _pageError;
   String? _reviewError;
+  String? _draftError;
   bool _loadingSubjects = true;
   bool _loadingReviews = true;
+  bool _loadingDrafts = true;
   bool _savingDraft = false;
   bool _publishing = false;
 
@@ -46,6 +49,7 @@ class _TeacherExerciseConsoleState extends State<TeacherExerciseConsole> {
     super.initState();
     _loadSubjects();
     _loadReviews();
+    _loadDrafts();
   }
 
   @override
@@ -115,6 +119,56 @@ class _TeacherExerciseConsoleState extends State<TeacherExerciseConsole> {
     }
   }
 
+  Future<void> _loadDrafts() async {
+    if (mounted) setState(() => _loadingDrafts = true);
+    try {
+      final response = await widget.apiClient.get('/exercises/drafts/mine');
+      final data = response.data;
+      final raw = data is Map ? data['items'] : null;
+      if (raw is! List) {
+        throw const FormatException('La liste des brouillons est invalide.');
+      }
+      if (!mounted) return;
+      setState(() {
+        _draftError = null;
+        _drafts = raw
+            .whereType<Map>()
+            .map((item) => Map<String, dynamic>.from(item))
+            .toList();
+      });
+    } catch (_) {
+      if (mounted) setState(() => _draftError = 'Impossible de charger les brouillons.');
+    } finally {
+      if (mounted) setState(() => _loadingDrafts = false);
+    }
+  }
+
+  void _resumeDraft(Map<String, dynamic> draft) {
+    final subjectId = draft['subject_id'];
+    final choiceList = draft['choices'];
+    final accepted = draft['accepted_answers'];
+    final hints = draft['hints'];
+
+    setState(() {
+      _draftId = draft['id']?.toString();
+      _draftTitle = draft['title']?.toString();
+      _subjectId = subjectId is num ? subjectId.toInt() : int.tryParse('$subjectId');
+      _title.text = (draft['title'] ?? '').toString();
+      _description.text = (draft['description'] ?? '').toString();
+      _question.text = (draft['question'] ?? '').toString();
+      _level.text = (draft['level'] ?? '').toString();
+      _difficulty = (draft['difficulty'] ?? 'medium').toString();
+      _answerType = (draft['answer_type'] ?? 'short_text').toString();
+      _choices.text = choiceList is List ? choiceList.map((e) => e.toString()).join('\n') : '';
+      _correctAnswer.text = (draft['correct_answer'] ?? '').toString();
+      _acceptedAnswers.text = accepted is List ? accepted.map((e) => e.toString()).join('\n') : '';
+      _hints.text = hints is List ? hints.map((e) => e.toString()).join('\n') : '';
+      _explanation.text = (draft['explanation'] ?? '').toString();
+      _pageError = null;
+    });
+    DefaultTabController.of(context).animateTo(1);
+  }
+
   List<String> _splitLines(String value) => value
       .split('\n')
       .map((item) => item.trim())
@@ -159,17 +213,23 @@ class _TeacherExerciseConsoleState extends State<TeacherExerciseConsole> {
         'points': 10,
         'time_limit_seconds': 300,
       };
-      final response = await widget.apiClient.post('/exercises', data: payload);
+      final existingDraftId = _draftId;
+      final response = existingDraftId == null
+          ? await widget.apiClient.post('/exercises', data: payload)
+          : await widget.apiClient.put('/exercises/$existingDraftId', data: payload);
       final data = response.data;
       if (data is! Map || data['id'] == null) {
-        throw const FormatException('Le brouillon créé est invalide.');
+        throw const FormatException('Le brouillon enregistré est invalide.');
       }
       if (!mounted) return;
       setState(() {
         _draftId = data['id'].toString();
         _draftTitle = _title.text.trim();
       });
-      _showMessage('Brouillon enregistré. Relisez-le avant publication.');
+      await _loadDrafts();
+      _showMessage(existingDraftId == null
+          ? 'Brouillon enregistré. Vous pourrez le reprendre plus tard.'
+          : 'Brouillon mis à jour. Relisez-le avant publication.');
     } catch (error) {
       if (mounted) {
         setState(() => _pageError = _messageFromError(error, 'Le brouillon n’a pas pu être enregistré.'));
@@ -219,6 +279,7 @@ class _TeacherExerciseConsoleState extends State<TeacherExerciseConsole> {
         _hints.clear();
         _explanation.clear();
       });
+      await _loadDrafts();
       _showMessage('Exercice publié.');
     } catch (error) {
       if (mounted) setState(() => _pageError = _messageFromError(error, 'La publication a échoué.'));
@@ -278,13 +339,14 @@ class _TeacherExerciseConsoleState extends State<TeacherExerciseConsole> {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 2,
+      length: 3,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Espace enseignant'),
           bottom: const TabBar(
             tabs: [
               Tab(icon: Icon(Icons.rate_review_outlined), text: 'À corriger'),
+              Tab(icon: Icon(Icons.description_outlined), text: 'Brouillons'),
               Tab(icon: Icon(Icons.add_circle_outline), text: 'Créer un exercice'),
             ],
           ),
@@ -292,6 +354,7 @@ class _TeacherExerciseConsoleState extends State<TeacherExerciseConsole> {
         body: TabBarView(
           children: [
             _buildReviewTab(),
+            _buildDraftsTab(),
             _buildCreateTab(),
           ],
         ),
@@ -405,6 +468,99 @@ class _TeacherExerciseConsoleState extends State<TeacherExerciseConsole> {
     );
   }
 
+  Widget _buildDraftsTab() {
+    if (_loadingDrafts) return const Center(child: CircularProgressIndicator());
+    if (_draftError != null) {
+      return Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(_draftError!, textAlign: TextAlign.center),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: _loadDrafts,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Réessayer'),
+            ),
+          ],
+        ),
+      );
+    }
+    if (_drafts.isEmpty) {
+      return RefreshIndicator(
+        onRefresh: _loadDrafts,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          children: const [
+            SizedBox(height: 150),
+            Icon(Icons.description_outlined, size: 52),
+            SizedBox(height: 12),
+            Center(child: Text('Aucun brouillon enregistré.')),
+          ],
+        ),
+      );
+    }
+
+    return RefreshIndicator(
+      onRefresh: _loadDrafts,
+      child: ListView.builder(
+        padding: const EdgeInsets.all(16),
+        itemCount: _drafts.length,
+        itemBuilder: (context, index) {
+          final draft = _drafts[index];
+          final answer = (draft['correct_answer'] ?? '').toString();
+          final accepted = draft['accepted_answers'];
+          final hints = draft['hints'];
+          return Card(
+            margin: const EdgeInsets.only(bottom: 12),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    (draft['title'] ?? 'Exercice sans titre').toString(),
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    '${draft['subject'] ?? 'Matière'} · ${draft['level'] ?? 'Niveau non précisé'} · ${draft['difficulty'] ?? 'medium'}',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const Divider(height: 22),
+                  const Text('Consigne', style: TextStyle(fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 4),
+                  Text((draft['question'] ?? '').toString()),
+                  const SizedBox(height: 10),
+                  Text(
+                    draft['answer_type'] == 'open_text'
+                        ? 'Réponse libre : correction par enseignant'
+                        : 'Réponse attendue : $answer',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  if (accepted is List && accepted.isNotEmpty)
+                    Text('Variantes acceptées : ${accepted.join(', ')}'),
+                  if (hints is List && hints.isNotEmpty)
+                    Text('Indices : ${hints.length}'),
+                  if ((draft['explanation'] ?? '').toString().isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text('Explication : ${draft['explanation']}'),
+                  ],
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    onPressed: () => _resumeDraft(draft),
+                    icon: const Icon(Icons.edit_outlined),
+                    label: const Text('Reprendre et modifier'),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   Widget _buildCreateTab() {
     if (_loadingSubjects) return const Center(child: CircularProgressIndicator());
     if (_subjects.isEmpty) {
@@ -440,7 +596,7 @@ class _TeacherExerciseConsoleState extends State<TeacherExerciseConsole> {
                 child: Text((subject['name'] ?? 'Matière').toString()),
               );
             }).toList(),
-            onChanged: _savingDraft || _draftId != null
+            onChanged: _savingDraft || _publishing
                 ? null
                 : (value) => setState(() => _subjectId = value),
           ),
@@ -502,15 +658,14 @@ class _TeacherExerciseConsoleState extends State<TeacherExerciseConsole> {
           const SizedBox(height: 12),
           _textField(_explanation, 'Explication pédagogique après réponse', maxLines: 4),
           const SizedBox(height: 18),
-          if (_draftId == null)
-            FilledButton.icon(
-              onPressed: _savingDraft ? null : _saveDraft,
-              icon: _savingDraft
-                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Icon(Icons.save_outlined),
-              label: const Text('Enregistrer le brouillon'),
-            )
-          else
+          FilledButton.icon(
+            onPressed: _savingDraft ? null : _saveDraft,
+            icon: _savingDraft
+                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.save_outlined),
+            label: Text(_draftId == null ? 'Enregistrer le brouillon' : 'Mettre à jour le brouillon'),
+          ),
+          if (_draftId != null)
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(14),
@@ -553,7 +708,7 @@ class _TeacherExerciseConsoleState extends State<TeacherExerciseConsole> {
   }) {
     return TextFormField(
       controller: controller,
-      enabled: !_savingDraft && _draftId == null,
+      enabled: !_savingDraft && !_publishing,
       minLines: maxLines == 1 ? 1 : maxLines,
       maxLines: maxLines,
       decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()),
