@@ -158,7 +158,7 @@ class IAClient:
         
         try:
             async with httpx.AsyncClient(timeout=10.0) as client:
-                response = await client.get(url)
+                response = await client.get(url, headers=INTERNAL_IA_HEADERS)
                 
                 if response.status_code != 200:
                     return {"status": "error", "detail": "Service IA non disponible"}
