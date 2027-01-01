@@ -557,12 +557,26 @@ class _DashboardSubjectViewState extends State<DashboardSubjectView> {
   // ============================================================
 
   void _openVideo(VideoScript video) {
-    Navigator.pushNamed(
-      context,
+    final scriptId = video.id.trim();
+    if (scriptId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Cette vidéo ne possède pas d’identifiant valide.'),
+        ),
+      );
+      return;
+    }
+
+    // Le tableau de bord peut afficher ce widget dans une navigation
+    // imbriquée. Le lecteur doit toujours être ouvert par le Navigator racine.
+    Navigator.of(context, rootNavigator: true).pushNamed(
       AppRoutes.videoPlayer,
       arguments: {
-        'scriptId': video.id,
-        'video': video,
+        'scriptId': scriptId,
+        'title': video.title,
+        'description': video.description,
+        'level': video.level,
+        'duration': video.estimatedDurationSeconds,
       },
     );
   }
