@@ -69,7 +69,7 @@ async def process_video_job(job_id: str):
 
     Le lecteur ne fait ensuite que servir le MP4 persistant.
     """
-    from ....core.database import SessionLocal
+    from app.core.database import SessionLocal
     import re
 
     logger.critical(f"🚨🚨🚨 [VideoWorker] DÉMARRAGE POUR JOB {job_id} 🚨🚨🚨")
@@ -337,7 +337,7 @@ async def process_video_job(job_id: str):
 
         # La miniature est non bloquante pour l'état READY, mais reste
         # traitée par le worker durable (pas par un thread daemon jetable).
-        await _generate_thumbnail_for_script(video_script.id)
+        await generate_thumbnail_for_script(video_script.id)
 
     except Exception as e:
         # Une erreur SQLAlchemy laisse la session en état failed jusqu'au
@@ -379,8 +379,8 @@ async def generate_thumbnail_for_script(script_id: str):
     ⚠️ Cette fonction est INDÉPENDANTE du pipeline vidéo.
     Elle est appelée APRÈS que le job soit marqué READY.
     """
-    from ....core.database import SessionLocal
-    from ....core.paths import THUMBNAILS_DIR
+    from app.core.database import SessionLocal
+    from app.core.paths import THUMBNAILS_DIR
 
     logger.critical(
         f"🖼️🖼️🖼️ [ThumbnailWorker] DÉMARRAGE POUR SCRIPT {script_id} 🖼️🖼️🖼️"
