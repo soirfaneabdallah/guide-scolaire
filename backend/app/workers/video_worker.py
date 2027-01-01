@@ -18,10 +18,10 @@ import signal
 from datetime import datetime, timedelta
 from typing import Optional
 
-from app.core.database import Base, SessionLocal, engine
-from app.models import *  # noqa: F401,F403 - register all SQLAlchemy models
+from app.core.config import settings
+from app.core.database import SessionLocal
 from app.models.video_job import JobStatus, VideoJob
-from app.api.v1.routes.videos import _process_video_job, _release_quota_reservation
+from app.services.video.job_processor import process_video_job, release_quota_reservation
 
 logger = logging.getLogger("video_worker")
 
@@ -52,8 +52,10 @@ def _recover_abandoned_jobs(stale_seconds: int) -> int:
         )
 
         for job in stale_jobs:
-            if job.error_retries < job.max_retries:
-                job.error_retries += 1
+            max_retries = job.max_retries if job.max_retries is not None else settings.VIDEO_MAX_RETRIES
+            retries = job.error_retries or 0
+            if retries < max_retries:
+                job.error_retries = retries + 1
                 job.status = JobStatus.PENDING
                 job.progress = 0
                 job.started_at = None
@@ -68,7 +70,7 @@ def _recover_abandoned_jobs(stale_seconds: int) -> int:
                     "Job %s récupéré après interruption (tentative %s/%s).",
                     job.id,
                     job.error_retries,
-                    job.max_retries,
+                    max_retries,
                 )
             else:
                 job.status = JobStatus.FAILED
@@ -78,7 +80,7 @@ def _recover_abandoned_jobs(stale_seconds: int) -> int:
                     "La génération doit être relancée."
                 )
                 job.updated_at = now
-                _release_quota_reservation(db, job.id)
+                release_quota_reservation(db, job.id)
                 logger.error("Job %s échoué : budget de reprise épuisé.", job.id)
 
         db.commit()
@@ -201,7 +203,7 @@ async def run_worker() -> None:
 
         heartbeat_task = asyncio.create_task(_heartbeat(job_id, heartbeat_seconds))
         try:
-            await _process_video_job(job_id)
+            await process_video_job(job_id)
         except asyncio.CancelledError:
             logger.warning("Arrêt demandé pendant le job %s.", job_id)
             raise
