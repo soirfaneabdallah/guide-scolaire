@@ -2,6 +2,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../../core/config/environment.dart';
 import '../models/book.dart';
 import '../models/book_comment.dart';
 import '../providers/library_provider.dart';
