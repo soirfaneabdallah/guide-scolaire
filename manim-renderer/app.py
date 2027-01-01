@@ -94,6 +94,15 @@ class CodeValidator(ast.NodeVisitor):
     def visit_ClassDef(self, node: ast.ClassDef) -> None:
         if node.decorator_list or node.keywords:
             raise ValueError("Décorateurs et métaclasses interdits.")
+        allowed_bases = {
+            "Scene", "MovingCameraScene", "ThreeDScene", "ZoomedScene",
+            "VectorScene",
+        }
+        base_names = {
+            base.id for base in node.bases if isinstance(base, ast.Name)
+        }
+        if not (base_names & allowed_bases):
+            raise ValueError("La classe doit hériter d'une scène Manim autorisée.")
         self.scene_classes.add(node.name)
         self.generic_visit(node)
 
@@ -127,6 +136,8 @@ def validate_code(code: str, scene_name: str) -> None:
     validator.visit(tree)
     if scene_name not in validator.scene_classes:
         raise ValueError("La classe demandée est absente du code.")
+    if len(validator.scene_classes) != 1:
+        raise ValueError("Une seule classe de scène est autorisée.")
     if len(validator.scene_classes) != 1:
         raise ValueError("Une seule classe de scène est autorisée.")
     if not any(
