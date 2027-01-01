@@ -60,7 +60,11 @@ def grade_answer(
         except (InvalidOperation, ValueError):
             is_correct = False
         else:
-            is_correct = abs(submitted - expected) <= tolerance
+            is_correct = (
+                submitted.is_finite()
+                and expected.is_finite()
+                and abs(submitted - expected) <= tolerance
+            )
     else:
         raise ValueError("Type de réponse non pris en charge.")
 
