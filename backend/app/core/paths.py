@@ -24,7 +24,9 @@ else:
 
 THUMBNAILS_DIR = UPLOADS_DIR / "thumbnails"
 COVERS_DIR = UPLOADS_DIR / "covers"
-PDFS_DIR = UPLOADS_DIR / "pdfs"
+# PDFs are private learning documents and must never live under /uploads.
+PDFS_DIR = MEDIA_ROOT / "private-pdfs"
+LEGACY_PDFS_DIR = UPLOADS_DIR / "pdfs"
 
 
 def ensure_upload_dirs() -> None:
@@ -34,6 +36,7 @@ def ensure_upload_dirs() -> None:
         THUMBNAILS_DIR,
         COVERS_DIR,
         PDFS_DIR,
+        LEGACY_PDFS_DIR,
         VIDEO_STORAGE_DIR,
     ):
         directory.mkdir(parents=True, exist_ok=True)
