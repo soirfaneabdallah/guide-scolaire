@@ -10,7 +10,6 @@ import '../../auth/providers/auth_provider.dart';
 import '../../videos/data/repositories/video_repository.dart';
 import '../../videos/domain/entities/video_script.dart';
 import '../../videos/presentation/providers/video_provider.dart';
-import '../../videos/presentation/screens/video_player_screen.dart';
 import '../../videos/presentation/widgets/video_card.dart';
 import '../providers/dashboard_provider.dart';
 
@@ -572,20 +571,20 @@ class _DashboardSubjectViewState extends State<DashboardSubjectView> {
       return;
     }
 
-    // Ouvrir directement le lecteur depuis le Navigator racine.
-    // Cela évite qu'une navigation imbriquée du tableau de bord intercepte
-    // ou ignore la route nommée /video.
-    Navigator.of(context, rootNavigator: true).push(
-      MaterialPageRoute<void>(
-        settings: RouteSettings(name: AppRoutes.videoPlayer),
-        builder: (_) => VideoPlayerScreen(
-          scriptId: scriptId,
-          title: video.title,
-          description: video.description,
-          level: video.level,
-          duration: video.estimatedDurationSeconds,
-        ),
-      ),
+    final subject = context.read<DashboardProvider>().selectedSubject;
+
+    // Utiliser le routeur central : il construit le lecteur et valide
+    // les arguments selon le contrat unique de AppRoutes.videoPlayer.
+    Navigator.of(context, rootNavigator: true).pushNamed(
+      AppRoutes.videoPlayer,
+      arguments: <String, dynamic>{
+        'scriptId': scriptId,
+        'title': video.title,
+        'subjectName': subject?.name,
+        'description': video.description,
+        'level': video.level,
+        'duration': video.estimatedDurationSeconds,
+      },
     );
   }
 
