@@ -44,6 +44,7 @@ langgraph-prebuilt==1.1.0
 langgraph-sdk==0.4.2
 langsmith==0.10.18
 markdown-it-py==4.2.0
+manim==0.22.1
 MarkupSafe==3.0.3
 mdurl==0.1.2
 mmh3==5.2.1
