@@ -3,7 +3,7 @@
 # DESCRIPTION: Génération de script + réponse IA + correction de scène
 # ============================================================
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from typing import Optional, List
 import logging
 
@@ -18,6 +18,7 @@ from src.services.script.planner import PlannerService
 from src.services.script.narrator import NarratorService
 from src.services.script.coder import CoderService
 from src.services.llm.ollama_client import OllamaClient
+from src.api.security import require_internal_service_token
 logger = logging.getLogger(__name__)
 
 
@@ -27,7 +28,7 @@ logger = logging.getLogger(__name__)
 # ⚠️ Le prefix est défini ICI. Dans main.py, on inclut SANS prefix.
 # Toutes les routes ci-dessous commencent par /api/script.
 
-router = APIRouter(prefix="/api/script", tags=["Script"])
+router = APIRouter(prefix="/api/script", tags=["Script"], dependencies=[Depends(require_internal_service_token)])
 
 
 # ============================================================
