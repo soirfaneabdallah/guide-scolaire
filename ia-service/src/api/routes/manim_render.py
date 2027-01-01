@@ -100,9 +100,25 @@ async def render_manim(
         )
 
         if proc.returncode != 0:
-            stderr = (proc.stderr or "")[-2000:]
-            logger.error(f"❌ [Manim] Échec:\n{stderr}")
-            raise HTTPException(500, detail=f"Manim a échoué:\n{stderr[:500]}")
+            # Selon la version de Manim et le renderer, le diagnostic peut
+            # apparaître dans stderr ou stdout. Conserver les deux flux pour
+            # que le backend appelant puisse exposer la vraie cause du 500.
+            diagnostic = "\\n".join(
+                part.strip()
+                for part in (proc.stderr or "", proc.stdout or "")
+                if part and part.strip()
+            )
+            diagnostic = diagnostic[-5000:] or "Manim a échoué sans diagnostic."
+            logger.error(
+                "❌ [Manim] Échec (code=%s, scène=%s):\\n%s",
+                proc.returncode,
+                request.scene_name,
+                diagnostic,
+            )
+            raise HTTPException(
+                500,
+                detail=f"Manim a échoué (code={proc.returncode}):\\n{diagnostic[:4000]}",
+            )
 
         # 3. Localiser le MP4 produit
         quality_dir = QUALITY_DIRS[request.quality]
