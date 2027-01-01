@@ -1,6 +1,6 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import Field
-from typing import List
+from typing import List, Optional
 
 class Settings(BaseSettings):
     DATABASE_URL: str = "sqlite:///./guide_scolaire.db"
@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     VIDEO_WORKER_STALE_SECONDS: int = 900
     VIDEO_MAX_RETRIES: int = 2
     VIDEO_WORKER_ENABLED: bool = True
+    MEDIA_ROOT: Optional[str] = None
     ENVIRONMENT: str = "development"
     ALLOWED_ORIGINS: List[str] = Field(default_factory=lambda: [
         "http://localhost:3000",
