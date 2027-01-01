@@ -206,6 +206,7 @@ async def process_video_job(job_id: str):
                 enriched_scenes.append({
                     "id": scene.get("id", f"scene_{i+1}"),
                     "order": scene.get("order", i + 1),
+                    "phase": scene.get("phase", "explication"),
                     "title": scene.get("title", f"Scène {i+1}"),
                     "concept": scene.get("concept", job.prompt_context),
                     "narration": scene.get("narration", ""),
