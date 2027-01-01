@@ -39,6 +39,11 @@ jobs:
         env:
           PYTHONPATH: .
         run: python -m unittest discover -s tests -p "test_internal_auth.py" -v
+      - name: Test tutor prompt safety and teaching policy
+        working-directory: ia-service
+        env:
+          PYTHONPATH: .
+        run: python -m unittest discover -s tests -p "test_prompt_safety.py" -v
 
   flutter-static-analysis:
     runs-on: ubuntu-latest
