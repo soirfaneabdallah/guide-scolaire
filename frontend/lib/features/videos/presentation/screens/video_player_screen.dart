@@ -58,6 +58,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   bool _progressSyncInFlight = false;
   bool _progressCompleted = false;
   bool _wasPlaying = false;
+  List<String> _learningObjectives = const [];
+  List<String> _prerequisites = const [];
+  String? _loadedDescription;
 
   // ============================================================
   // UI
@@ -132,6 +135,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
         _resumePositionSeconds =
             savedProgress?.lastPositionSeconds ?? 0;
         _watchedSeconds = savedProgress?.watchedSeconds ?? 0;
+        _learningObjectives = List<String>.from(savedVideo.learningObjectives);
+        _prerequisites = List<String>.from(savedVideo.prerequisites);
+        _loadedDescription = savedVideo.description;
       } catch (e) {
         debugPrint('[VideoPlayer] Progression indisponible : $e');
       }
@@ -561,7 +567,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
       title: widget.title,
       level: widget.level,
       duration: widget.duration,
-      description: widget.description,
+      description: widget.description ?? _loadedDescription,
+      learningObjectives: _learningObjectives,
+      prerequisites: _prerequisites,
     );
   }
 
