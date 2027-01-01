@@ -12,6 +12,10 @@ from ..core.config import settings
 logger = logging.getLogger(__name__)
 
 
+class IAServiceUnavailable(RuntimeError):
+    """The configured pedagogical model did not return a real answer."""
+
+
 class IAClient:
     """
     Client pour communiquer avec le service IA (ia-service).
@@ -30,163 +34,115 @@ class IAClient:
         subject: Optional[str] = None,
         history: Optional[List[Dict[str, str]]] = None,
         session_id: Optional[str] = None,
-        turn_number: int = 1
+        turn_number: int = 1,
     ) -> Dict[str, Any]:
-        """
-        Envoie une question au service IA.
-        
-        Args:
-            question: Question de l'utilisateur
-            level: Niveau scolaire
-            subject: Matière (optionnel)
-            history: Historique de la conversation
-            session_id: ID de session (optionnel)
-            turn_number: Numéro du tour
-            
-        Returns:
-            Dict: Réponse du service IA
-        """
-        url = f"{self.base_url}/api/ask"
-        
-        # Construire le payload
-        payload = {
+        """Ask the configured IA service; failures are never disguised as answers."""
+        payload: Dict[str, Any] = {
             "question": question,
             "level": level,
             "turn_number": turn_number,
-            "history": history or [], 
-            
+            "history": history or [],
         }
-        
         if subject:
             payload["subject"] = subject
-        
-        if history:
-            payload["history"] = history
-        
         if session_id:
             payload["session_id"] = session_id
-        
-        logger.info(f"📤 Envoi à: {url}")
-        logger.info(f"📝 Question: {question[:50]}...")
-        logger.info(f"📚 Niveau: {level}, Matière: {subject or 'général'}")
-        
+
+        url = f"{self.base_url}/api/ask"
+        logger.info(
+            "IA request: subject=%s level=%s history_messages=%s question_chars=%s",
+            subject or "général",
+            level,
+            len(history or []),
+            len(question),
+        )
+
         try:
-            async with httpx.AsyncClient(timeout=self.timeout) as client:
-                response = await client.post(
-                    url,
-                    json=payload,
-                    headers={"Content-Type": "application/json"}
-                )
-                
-                logger.info(f"📥 Réponse status: {response.status_code}")
-                
-                if response.status_code != 200:
-                    logger.error(f"❌ Erreur IA: {response.status_code} - {response.text}")
-                    return self._get_fallback_response(question)
-                
+            timeout = httpx.Timeout(self.timeout, connect=8.0, pool=8.0)
+            async with httpx.AsyncClient(timeout=timeout) as client:
+                response = await client.post(url, json=payload)
+                response.raise_for_status()
                 data = response.json()
-                
-                # Vérifier si la réponse est vide
-                if not data.get("response"):
-                    logger.warning("⚠️ Réponse IA vide")
-                    return self._get_fallback_response(question)
-                
-                logger.info(f"✅ Réponse reçue: {data.get('response', '')[:50]}...")
-                return data
-                
-        except httpx.TimeoutException:
-            logger.error("⏰ Timeout du service IA")
-            return self._get_fallback_response(question, "timeout")
-            
-        except httpx.ConnectError:
-            logger.error("🔌 Connexion au service IA impossible")
-            return self._get_fallback_response(question, "connection_error")
-            
-        except httpx.HTTPStatusError as e:
-            logger.error(f"❌ HTTP Error: {e.response.status_code} - {e.response.text}")
-            return self._get_fallback_response(question, f"http_{e.response.status_code}")
-            
-        except Exception as e:
-            logger.error(f"❌ Erreur IA: {str(e)}")
-            return self._get_fallback_response(question, str(e))
-    
-    def _get_fallback_response(self, question: str, error: Optional[str] = None) -> Dict[str, Any]:
-        """
-        Retourne une réponse de fallback si le service IA n'est pas disponible.
-        """
-        import random
-        
-        fallbacks = [
-            "Je comprends votre question. Pour vous aider au mieux, pourriez-vous me donner plus de détails ? 😊",
-            "C'est une question intéressante ! Je vais vous expliquer de manière simple et claire.",
-            "Je vois que vous voulez en savoir plus. Je vous propose une explication étape par étape.",
-            "Très bonne question ! Je vais vous donner une réponse détaillée et adaptée à votre niveau."
-        ]
-        
-        return {
-            "response": random.choice(fallbacks),
-            "intent": question,
-            "subject": "général",
-            "wants_video": False,
-            "concept": None,
-            "needs_video_generation": False,
-            "video_prompt": None,
-            "model_loaded": False,
-            "fallback": True,
-            "error": error
-        }
-    
+
+            if not isinstance(data, dict):
+                raise IAServiceUnavailable("Réponse IA mal formée.")
+            answer = data.get("response") or data.get("answer")
+            if not isinstance(answer, str) or not answer.strip():
+                raise IAServiceUnavailable("Le modèle IA a renvoyé une réponse vide.")
+            if data.get("fallback") or data.get("error"):
+                raise IAServiceUnavailable(
+                    "Le service IA a signalé une réponse de secours ou une erreur."
+                )
+
+            return data
+
+        except IAServiceUnavailable:
+            raise
+        except httpx.TimeoutException as exc:
+            logger.warning("Délai dépassé pendant l'appel au service IA.")
+            raise IAServiceUnavailable(
+                "Le tuteur pédagogique met trop de temps à répondre."
+            ) from exc
+        except httpx.ConnectError as exc:
+            logger.warning("Connexion au service IA impossible (%s).", self.base_url)
+            raise IAServiceUnavailable(
+                "Le service du tuteur pédagogique est indisponible."
+            ) from exc
+        except httpx.HTTPStatusError as exc:
+            logger.error(
+                "Service IA HTTP %s: %s",
+                exc.response.status_code,
+                (exc.response.text or "")[:500],
+            )
+            raise IAServiceUnavailable(
+                "Le service du tuteur pédagogique a refusé la demande."
+            ) from exc
+        except (ValueError, TypeError) as exc:
+            logger.exception("Réponse du service IA invalide.")
+            raise IAServiceUnavailable(
+                "Le service du tuteur pédagogique a renvoyé des données invalides."
+            ) from exc
+        except Exception as exc:
+            logger.exception("Erreur inattendue du client IA.")
+            raise IAServiceUnavailable(
+                "Une erreur technique empêche le tuteur de répondre."
+            ) from exc
+
     async def video_prompt(
         self,
         concept: str,
         level: str = "3ème",
         subject: Optional[str] = None,
         duration_sec: int = 90,
-        history: Optional[List[Dict[str, str]]] = None
+        history: Optional[List[Dict[str, str]]] = None,
     ) -> Dict[str, Any]:
-        """
-        Génère un prompt pour la création de vidéo.
-        """
+        """Build a video prompt via the IA service without a fabricated fallback."""
         url = f"{self.base_url}/api/video_prompt"
-        
         payload = {
             "concept": concept,
             "level": level,
             "duration_sec": duration_sec,
-            "history": history or []
+            "history": history or [],
         }
-        
         if subject:
             payload["subject"] = subject
-        
-        logger.info(f"🎬 Video prompt pour: {concept}")
-        
+
         try:
             async with httpx.AsyncClient(timeout=self.timeout) as client:
                 response = await client.post(url, json=payload)
-                
-                if response.status_code != 200:
-                    logger.error(f"❌ Erreur video prompt: {response.status_code}")
-                    return {
-                        "system_prompt": f"Crée une animation pédagogique sur {concept}",
-                        "user_prompt": f"Explique {concept} de manière claire",
-                        "concept": concept,
-                        "level": level,
-                        "fallback": True
-                    }
-                
-                return response.json()
-                
-        except Exception as e:
-            logger.error(f"❌ Erreur video prompt: {str(e)}")
-            return {
-                "system_prompt": f"Crée une animation pédagogique sur {concept}",
-                "user_prompt": f"Explique {concept} de manière claire",
-                "concept": concept,
-                "level": level,
-                "fallback": True
-            }
-    
+                response.raise_for_status()
+                data = response.json()
+            if not isinstance(data, dict) or not data.get("system_prompt") or not data.get("user_prompt"):
+                raise IAServiceUnavailable("Le service IA n'a pas construit de prompt vidéo valide.")
+            return data
+        except IAServiceUnavailable:
+            raise
+        except (httpx.HTTPError, ValueError, TypeError) as exc:
+            logger.exception("Impossible de préparer le prompt vidéo.")
+            raise IAServiceUnavailable(
+                "Le service de préparation vidéo est momentanément indisponible."
+            ) from exc
+
     async def get_status(self) -> Dict[str, Any]:
         """
         Récupère le statut du service IA.
