@@ -76,9 +76,17 @@ enum LogLevel { info, success, warning, error }
 // ============================================================
 
 class VideoGenerationProvider extends ChangeNotifier {
-  VideoGenerationProvider({required this.apiClient});
+  VideoGenerationProvider({
+    required this.apiClient,
+    required this.subjectId,
+    this.subjectName,
+    this.initialLevel = '4ème',
+  }) : _level = initialLevel;
 
   final ApiClient apiClient;
+  final int subjectId;
+  final String? subjectName;
+  final String initialLevel;
 
   // État
   GenerationStep _step = GenerationStep.idle;
@@ -86,7 +94,7 @@ class VideoGenerationProvider extends ChangeNotifier {
 
   // Étape 1 : sujet
   String _topic = '';
-  String _level = '4ème';
+  String _level;
   int _durationSeconds = 600;
 
   // Étape 2 : analyse
@@ -99,6 +107,7 @@ class VideoGenerationProvider extends ChangeNotifier {
 
   // Étape 4 : génération
   String? _jobId;
+  String? _scriptId;
   int _generationProgress = 0;
   String _generationStatus = '';
   final List<GenerationLog> _logs = [];
@@ -129,6 +138,7 @@ class VideoGenerationProvider extends ChangeNotifier {
   Map<String, String> get userAnswers => _userAnswers;
 
   String? get jobId => _jobId;
+  String? get scriptId => _scriptId;
   int get generationProgress => _generationProgress;
   String get generationStatus => _generationStatus;
   List<GenerationLog> get logs => List.unmodifiable(_logs);
@@ -316,6 +326,7 @@ class VideoGenerationProvider extends ChangeNotifier {
     _generationStatus = 'Lancement...';
     _logs.clear();
     _elapsedSeconds = 0;
+    _scriptId = null;
 
     _addLog('Lancement de la génération', LogLevel.info);
     notifyListeners();
@@ -327,6 +338,7 @@ class VideoGenerationProvider extends ChangeNotifier {
         '/videos/generate',
         data: {
           'prompt': _topic,
+          'subject_id': subjectId,
           'level': _level,
           'duration_seconds': _durationSeconds,
           'answers': _userAnswers,
@@ -412,6 +424,18 @@ class VideoGenerationProvider extends ChangeNotifier {
       }
 
       if (status == 'ready') {
+        final scriptId = response.data['script_id'] as String?;
+        if (scriptId == null || scriptId.trim().isEmpty) {
+          _stopTimers();
+          _error =
+              'Le serveur a terminé la génération sans retourner l’identifiant de la vidéo.';
+          _step = GenerationStep.error;
+          _addLog(_error!, LogLevel.error);
+          notifyListeners();
+          return;
+        }
+
+        _scriptId = scriptId.trim();
         _stopTimers();
         _step = GenerationStep.ready;
         _generationProgress = 100;
@@ -524,13 +548,14 @@ class VideoGenerationProvider extends ChangeNotifier {
     _step = GenerationStep.idle;
     _error = null;
     _topic = '';
-    _level = '4ème';
+    _level = initialLevel;
     _durationSeconds = 600;
     _analysis = null;
     _analysisProgress = 0;
     _analysisStatus = '';
     _userAnswers.clear();
     _jobId = null;
+    _scriptId = null;
     _generationProgress = 0;
     _generationStatus = '';
     _logs.clear();
