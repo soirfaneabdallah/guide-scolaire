@@ -1,182 +1,253 @@
-# ============================================================
-# FICHIER: backend/app/workers/video_worker.py
-# DESCRIPTION: Worker Celery principal pour la generation video
-# ============================================================
+"""Durable database-backed worker for educational video generation.
+
+Run from the backend directory:
+    python -m app.workers.video_worker
+
+The API only inserts a PENDING job. This independent process claims jobs with
+a conditional database update, refreshes their lease, and recovers abandoned
+jobs after a worker crash. Multiple worker processes may safely poll the same
+database.
+"""
+
+from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import datetime
+import os
+import signal
+from datetime import datetime, timedelta
 from typing import Optional
 
-from celery import Celery
-from sqlalchemy.orm import Session
+from app.core.database import Base, SessionLocal, engine
+from app.models import *  # noqa: F401,F403 - register all SQLAlchemy models
+from app.models.video_job import JobStatus, VideoJob
+from app.api.v1.routes.videos import _process_video_job, _release_quota_reservation
 
-from app.core.database import SessionLocal
-from app.models.video_job import VideoJob, JobStatus
-from app.models.video_quota import UserQuota
-from app.services.video.orchestration_service import VideoOrchestrationService
-from app.services.video.quota_service import QuotaService
-from app.services.video.cache_service import CacheService
-from app.services.video.notification_service import NotificationService
-from app.core.config import settings
+logger = logging.getLogger("video_worker")
 
-logger = logging.getLogger(__name__)
-
-# Initialiser Celery
-celery_app = Celery(
-    "video_worker",
-    broker=settings.REDIS_URL,
-    backend=settings.REDIS_URL
-)
-
-celery_app.conf.update(
-    task_serializer="json",
-    accept_content=["json"],
-    result_serializer="json",
-    timezone="UTC",
-    enable_utc=True,
-    task_track_started=True,
-    task_time_limit=3600,  # 1 heure max
-    task_soft_time_limit=3000,  # 50 minutes
+ACTIVE_STATUSES = (
+    JobStatus.GENERATING_CODE,
+    JobStatus.RENDERING,
+    JobStatus.SYNTHESIZING,
+    JobStatus.ASSEMBLING,
 )
 
 
-@celery_app.task(bind=True, name="video_worker.generate_video")
-def generate_video(self, job_id: str, quota_id: int):
-    """
-    Tache Celery pour generer une video.
-    """
-    logger.info(f"Starting video generation for job {job_id}")
-    
-    # Creer un event loop pour les appels async
-    loop = asyncio.new_event_loop()
-    asyncio.set_event_loop(loop)
-    
-    try:
-        # Executer la generation
-        result = loop.run_until_complete(
-            _process_generation(job_id, quota_id)
-        )
-        
-        logger.info(f"Job {job_id} completed: {result}")
-        return result
-        
-    except Exception as e:
-        logger.error(f"Job {job_id} failed: {str(e)}")
-        
-        # Mettre a jour le statut en base
-        db = SessionLocal()
-        try:
-            job = db.query(VideoJob).filter_by(id=job_id).first()
-            if job:
-                job.status = JobStatus.FAILED
-                job.error_message = str(e)
-                job.progress = 0
-                db.commit()
-        finally:
-            db.close()
-        
-        raise
-    finally:
-        loop.close()
+def _recover_abandoned_jobs(stale_seconds: int) -> int:
+    """Requeue stale jobs; release quota only when the retry budget is exhausted."""
+    now = datetime.utcnow()
+    stale_before = now - timedelta(seconds=stale_seconds)
+    recovered = 0
 
-
-async def _process_generation(job_id: str, quota_id: int):
-    """
-    Traite la generation video.
-    """
-    orchestration = VideoOrchestrationService()
-    
-    # Verifier le cache
     db = SessionLocal()
     try:
-        job = db.query(VideoJob).filter_by(id=job_id).first()
-        if not job:
-            raise Exception(f"Job {job_id} not found")
-        
-        # Verifier si une video existe deja en cache
-        cache_service = CacheService()
-        cached = await cache_service.get_cached_video(
-            concept=job.concept or job.prompt_context[:50],
-            level=job.level,
-            language=job.language
-        )
-        
-        if cached:
-            logger.info(f"Job {job_id}: Video found in cache")
-            job.video_url = cached["video_url"]
-            job.thumbnail_url = cached.get("thumbnail_url")
-            job.status = JobStatus.READY
-            job.progress = 100
-            job.is_cached = True
-            job.cache_key = cached["cache_key"]
-            job.completed_at = datetime.utcnow()
-            db.commit()
-            
-            # Notifier l'utilisateur
-            await NotificationService.notify_video_ready(
-                user_id=job.user_id,
-                job_id=job.id,
-                video_url=job.video_url
+        stale_jobs = (
+            db.query(VideoJob)
+            .filter(
+                VideoJob.status.in_(ACTIVE_STATUSES),
+                VideoJob.updated_at < stale_before,
             )
-            
-            return {"status": "ready", "cached": True}
-        
+            .with_for_update()
+            .all()
+        )
+
+        for job in stale_jobs:
+            if job.error_retries < job.max_retries:
+                job.error_retries += 1
+                job.status = JobStatus.PENDING
+                job.progress = 0
+                job.started_at = None
+                job.error_code = "WORKER_RECOVERED"
+                job.error_message = (
+                    "Le traitement a été interrompu. La demande a été remise "
+                    "dans la file après récupération du worker."
+                )
+                job.updated_at = now
+                recovered += 1
+                logger.warning(
+                    "Job %s récupéré après interruption (tentative %s/%s).",
+                    job.id,
+                    job.error_retries,
+                    job.max_retries,
+                )
+            else:
+                job.status = JobStatus.FAILED
+                job.error_code = "WORKER_LOST"
+                job.error_message = (
+                    "Le traitement a été interrompu plusieurs fois. "
+                    "La génération doit être relancée."
+                )
+                job.updated_at = now
+                _release_quota_reservation(db, job.id)
+                logger.error("Job %s échoué : budget de reprise épuisé.", job.id)
+
+        db.commit()
+        return recovered
+    except Exception:
+        db.rollback()
+        logger.exception("Erreur pendant la récupération des jobs abandonnés.")
+        return 0
     finally:
         db.close()
-    
-    # Traiter le job normalement
-    await orchestration.process_job(job_id, quota_id)
-    
-    return {"status": "completed", "cached": False}
 
 
-@celery_app.task(name="video_worker.cleanup_temp_files")
-def cleanup_temp_files():
-    """
-    Nettoie les fichiers temporaires.
-    """
-    from app.utils.file_utils import FileUtils
-    
-    logger.info("Starting cleanup of temporary files")
-    
+def _claim_next_job() -> Optional[str]:
+    """Atomically claim one eligible pending job for this worker process."""
+    now = datetime.utcnow()
+    db = SessionLocal()
     try:
-        # Nettoyer les fichiers de plus de 24h
-        deleted = FileUtils.cleanup_old_files(
-            directory="workspace",
-            max_age_hours=24
+        pending_jobs = (
+            db.query(VideoJob)
+            .filter(VideoJob.status == JobStatus.PENDING)
+            .order_by(VideoJob.created_at.asc())
+            .limit(50)
+            .all()
         )
-        
-        logger.info(f"Cleaned up {len(deleted)} temporary files")
-        return {"deleted": len(deleted)}
-        
-    except Exception as e:
-        logger.error(f"Cleanup failed: {str(e)}")
-        return {"error": str(e)}
 
+        for candidate in pending_jobs:
+            backoff_seconds = min(
+                900,
+                15 * (2 ** max(0, int(candidate.error_retries or 0))),
+            )
+            if candidate.updated_at and candidate.updated_at > now - timedelta(
+                seconds=backoff_seconds
+            ):
+                continue
 
-@celery_app.task(name="video_worker.quota_reset")
-def reset_quotas():
-    """
-    Reinitialise les quotas quotidiens.
-    """
-    from app.services.video.quota_service import QuotaService
-    import asyncio
-    
-    logger.info("Starting quota reset")
-    
-    try:
-        loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(loop)
-        
-        quota_service = QuotaService()
-        loop.run_until_complete(quota_service.reset_all_quotas())
-        
-        logger.info("Quotas reset completed")
-        return {"status": "completed"}
-        
-    except Exception as e:
-        logger.error(f"Quota reset failed: {str(e)}")
-        return {"error": str(e)}
+            claimed = (
+                db.query(VideoJob)
+                .filter(
+                    VideoJob.id == candidate.id,
+                    VideoJob.status == JobStatus.PENDING,
+                )
+                .update(
+                    {
+                        VideoJob.status: JobStatus.GENERATING_CODE,
+                        VideoJob.started_at: now,
+                        VideoJob.updated_at: now,
+                    },
+                    synchronize_session=False,
+                )
+            )
+            if claimed == 1:
+                db.commit()
+                logger.info("Job %s réservé par ce worker.", candidate.id)
+                return candidate.id
+
+            db.rollback()
+
+        return None
+    except Exception:
+        db.rollback()
+        logger.exception("Erreur pendant la réservation d'un job vidéo.")
+        return None
     finally:
+        db.close()
+
+
+async def _heartbeat(job_id: str, interval_seconds: int) -> None:
+    """Keep the database lease fresh while the job is being processed."""
+    while True:
+        await asyncio.sleep(interval_seconds)
+        db = SessionLocal()
+        try:
+            job = db.query(VideoJob).filter(VideoJob.id == job_id).first()
+            if job is None or job.status in (
+                JobStatus.READY,
+                JobStatus.FAILED,
+                JobStatus.CANCELLED,
+            ):
+                return
+            job.updated_at = datetime.utcnow()
+            db.commit()
+        except Exception:
+            db.rollback()
+            logger.exception("Heartbeat impossible pour le job %s.", job_id)
+        finally:
+            db.close()
+
+
+async def run_worker() -> None:
+    poll_seconds = max(1, int(os.getenv("VIDEO_WORKER_POLL_SECONDS", "3")))
+    heartbeat_seconds = max(10, int(os.getenv("VIDEO_WORKER_HEARTBEAT_SECONDS", "30")))
+    stale_seconds = max(
+        heartbeat_seconds * 3,
+        int(os.getenv("VIDEO_WORKER_STALE_SECONDS", "900")),
+    )
+
+    # Register metadata and create the newly introduced reservation table on
+    # existing local databases. Production changes should also be applied by
+    # the Alembic migration workflow.
+    Base.metadata.create_all(bind=engine)
+
+    logger.info(
+        "Worker vidéo démarré (poll=%ss, heartbeat=%ss, lease=%ss).",
+        poll_seconds,
+        heartbeat_seconds,
+        stale_seconds,
+    )
+
+    last_recovery = datetime.min
+    while True:
+        now = datetime.utcnow()
+        if (now - last_recovery).total_seconds() >= heartbeat_seconds:
+            _recover_abandoned_jobs(stale_seconds)
+            last_recovery = now
+
+        job_id = _claim_next_job()
+        if job_id is None:
+            await asyncio.sleep(poll_seconds)
+            continue
+
+        heartbeat_task = asyncio.create_task(_heartbeat(job_id, heartbeat_seconds))
+        try:
+            await _process_video_job(job_id)
+        except asyncio.CancelledError:
+            logger.warning("Arrêt demandé pendant le job %s.", job_id)
+            raise
+        except Exception:
+            logger.exception("Erreur non interceptée pendant le job %s.", job_id)
+        finally:
+            heartbeat_task.cancel()
+            try:
+                await heartbeat_task
+            except asyncio.CancelledError:
+                pass
+
+
+def main() -> None:
+    logging.basicConfig(
+        level=os.getenv("LOG_LEVEL", "INFO").upper(),
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
+    stop_event = asyncio.Event()
+
+    def request_shutdown(*_args) -> None:
+        loop.call_soon_threadsafe(stop_event.set)
+
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            signal.signal(sig, request_shutdown)
+        except (ValueError, OSError):
+            pass
+
+    worker_task = loop.create_task(run_worker())
+    try:
+        loop.run_until_complete(stop_event.wait())
+    except KeyboardInterrupt:
+        pass
+    finally:
+        worker_task.cancel()
+        try:
+            loop.run_until_complete(worker_task)
+        except asyncio.CancelledError:
+            pass
         loop.close()
+        logger.info("Worker vidéo arrêté.")
+
+
+if __name__ == "__main__":
+    main()
