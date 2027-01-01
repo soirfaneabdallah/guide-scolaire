@@ -143,16 +143,25 @@ async def ask_question(
                     max_iterations=10
                 )
                 
-                answer = agent_result.get("answer", "L'agent n'a pas pu générer une réponse.")
-                model_used = f"agent_{agent_result.get('status', 'unknown')}"
-                processing_time = (time.time() - start_time) * 1000
-                
-                logger.info(f"✅ Agent terminé: {agent_result.get('iterations', 0)} itérations")
-                
-                # A failed or incomplete agent run must never be presented as a valid answer.
-                if not agent_result.get("success", False) or not answer.strip():
-                    logger.warning("Agent incomplet/échoué : fallback vers le LLM standard")
+                agent_answer = agent_result.get("answer")
+                agent_succeeded = (
+                    agent_result.get("success", False)
+                    and isinstance(agent_answer, str)
+                    and bool(agent_answer.strip())
+                )
+                if not agent_succeeded:
+                    logger.warning(
+                        "Agent incomplet/échoué : fallback vers le tuteur standard."
+                    )
                     use_agent = False
+                else:
+                    answer = agent_answer.strip()
+                    model_used = f"agent_{agent_result.get('status', 'completed')}"
+                    processing_time = (time.time() - start_time) * 1000
+                    logger.info(
+                        "Agent terminé : %s itérations.",
+                        agent_result.get("iterations", 0),
+                    )
                 
             except Exception as e:
                 logger.error(f"❌ Erreur agent: {str(e)}")
