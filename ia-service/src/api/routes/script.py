@@ -140,6 +140,8 @@ async def generate_script(request: ScriptRequest):
             description=plan.get("description"),
             scenes=scenes,
             total_duration=total_duration,
+            learning_objectives=plan.get("learning_objectives", []),
+            prerequisites=plan.get("prerequisites", []),
         )
 
     except HTTPException:
