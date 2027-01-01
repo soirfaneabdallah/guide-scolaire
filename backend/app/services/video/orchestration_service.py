@@ -4,16 +4,19 @@
 # ============================================================
 
 import logging
+import uuid
 from typing import Optional
 from datetime import datetime
 
 from sqlalchemy.orm import Session
 
 from ....core.database import SessionLocal
+from ....core.paths import VIDEO_STORAGE_DIR
 from ....models.video_job import VideoJob, JobStatus
 from ....models.video_script import VideoScript
 from ....models.video_quota import UserQuota
 from .ia_service_client import IAServiceClient
+from .stream_renderer import StreamRenderer
 
 logger = logging.getLogger(__name__)
 
@@ -26,8 +29,8 @@ class VideoOrchestrationService:
     3. Persiste le VideoScript en BDD
     4. Met à jour le job
 
-    ⚠️ AUCUNE vidéo MP4 n'est stockée. Seul le SCRIPT est persisté.
-    La vidéo est générée à la volée lors du streaming.
+    Le script et le MP4 final sont persistés avant que le job passe à READY.
+    Le streaming ne fait ensuite que servir le fichier MP4.
     """
 
     def __init__(self, db: Session):
@@ -91,6 +94,7 @@ class VideoOrchestrationService:
         # ⚠️ Nouvelle session DB (car background task)
         db = SessionLocal()
 
+        temporary_video_path = None
         try:
             # 1. Récupérer le job
             job = db.query(VideoJob).filter(VideoJob.id == job_id).first()
@@ -134,18 +138,23 @@ class VideoOrchestrationService:
             job.progress = 60
             db.commit()
 
-            # 5. Créer le VideoScript (⚠️ SEUL LE SCRIPT EST STOCKÉ)
+            # 5. Créer le VideoScript.
             total_duration = sum(
-                float(s.get("duration", 10.0)) for s in scenes
+                float(s.get("estimated_duration", s.get("duration", 10.0)))
+                for s in scenes
             )
+            if job.subject_id is None:
+                raise ValueError("Une matière est obligatoire pour créer une vidéo.")
 
             video_script = VideoScript(
-                user_id=job.user_id,
-                subject_id=job.subject_id,              # ✅ Matière
-                level=job.level or "4ème",               # ✅ Niveau
+                created_by=job.user_id,
+                subject_id=job.subject_id,
+                level=job.level or "4ème",
                 title=script_data.get("title", job.prompt_context[:100]),
                 description=script_data.get("description"),
-                scenes=scenes,                            # ✅ Script complet
+                chapter="",
+                tags=[],
+                scenes=scenes,
                 scene_count=len(scenes),
                 estimated_duration_seconds=int(total_duration),
                 is_generated=True,
@@ -156,20 +165,56 @@ class VideoOrchestrationService:
             db.refresh(video_script)
 
             logger.info(
-                f"✅ [Worker] VideoScript créé : {video_script.id} "
-                f"(subject_id={job.subject_id}, level={job.level}, "
-                f"{len(scenes)} scènes, {total_duration:.0f}s)"
+                "✅ [Worker] VideoScript créé : %s (subject_id=%s, level=%s, "
+                "%s scènes, %.0fs)",
+                video_script.id,
+                job.subject_id,
+                job.level,
+                len(scenes),
+                total_duration,
             )
 
-            # 6. Finaliser le job
+            # 6. Préparer et publier le MP4 avant le statut READY.
+            job.script_id = video_script.id
+            job.status = JobStatus.RENDERING
+            job.progress = 75
+            db.commit()
+
+            rendered_filename = StreamRenderer.cache_key(
+                video_script.id,
+                scenes,
+            )
+            final_video_path = VIDEO_STORAGE_DIR / rendered_filename
+            temporary_video_path = VIDEO_STORAGE_DIR / (
+                f".{video_script.id}.{uuid.uuid4().hex}.part.mp4"
+            )
+
+            renderer = StreamRenderer()
+            render_success = await renderer.render_video_to_file(
+                script_id=video_script.id,
+                scenes=scenes,
+                output_path=str(temporary_video_path),
+                language=job.language or "fr",
+            )
+            if (
+                not render_success
+                or not temporary_video_path.is_file()
+                or temporary_video_path.stat().st_size <= 0
+            ):
+                raise RuntimeError("Le rendu MP4 est incomplet ou absent.")
+
+            temporary_video_path.replace(final_video_path)
+            temporary_video_path = None
+
+            # 7. Finaliser le job seulement après publication du MP4.
             job.status = JobStatus.READY
             job.progress = 100
             job.completed_at = datetime.utcnow()
             job.actual_duration_seconds = int(total_duration)
-            # ⚠️ Pas d'URL de fichier MP4 — la vidéo est générée à la volée
+            job.script_id = video_script.id
             job.video_url = f"/videos/{video_script.id}/stream"
 
-            # 7. Mettre à jour le quota
+            # 8. Mettre à jour le quota
             quota = db.query(UserQuota).filter(UserQuota.id == quota_id).first()
             if quota:
                 quota.add_usage(int(total_duration))
@@ -182,6 +227,15 @@ class VideoOrchestrationService:
             logger.info(f"✅ [Worker] Job {job_id} terminé → script {video_script.id}")
 
         except Exception as e:
+            db.rollback()
+            if temporary_video_path is not None:
+                try:
+                    temporary_video_path.unlink(missing_ok=True)
+                except OSError:
+                    logger.warning(
+                        "Impossible de supprimer le MP4 temporaire %s",
+                        temporary_video_path,
+                    )
             logger.exception(f"❌ [Worker] Erreur job {job_id}: {e}")
             try:
                 job = db.query(VideoJob).filter(VideoJob.id == job_id).first()
