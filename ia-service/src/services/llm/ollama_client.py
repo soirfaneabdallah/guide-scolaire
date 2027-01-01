@@ -39,10 +39,6 @@ class OllamaClient:
             raise ValueError(
                 "AI_PROVIDER doit être 'ollama', 'openai' ou 'openai-compatible'."
             )
-        if provider in {"openai", "openai-compatible"} and not self.OPENAI_API_KEY:
-            raise ValueError(
-                "OPENAI_API_KEY est obligatoire lorsque AI_PROVIDER utilise OpenAI."
-            )
 
     @property
     def active_model(self) -> str:
@@ -213,7 +209,7 @@ class OllamaClient:
                 # Some OpenAI-compatible providers do not expose every deployed
                 # model through /models. A successful authenticated request is
                 # enough to report provider health; completion validates model use.
-                return self.OPENAI_MODEL in models or bool(models)
+                return self.OPENAI_MODEL in models
 
         except Exception as exc:
             logger.warning(
