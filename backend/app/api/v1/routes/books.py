@@ -1,13 +1,21 @@
 # backend/app/api/v1/routes/books.py
 
 from fastapi import APIRouter, Depends, HTTPException, status, Query, File, UploadFile, Form
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 from typing import Optional, List
-import uuid
+from datetime import timedelta
 from pathlib import Path
+from urllib.parse import urlparse
+import uuid
 from ....core.database import get_db
-from ....core.paths import PDFS_DIR, COVERS_DIR
-from ....core.dependencies import get_current_active_user, get_current_active_user_optional
+from ....core.paths import PDFS_DIR, LEGACY_PDFS_DIR, COVERS_DIR
+from ....core.dependencies import (
+    get_current_active_user,
+    get_current_active_user_optional,
+    get_current_user_from_query_or_header,
+)
+from ....core.security import create_media_token
 from ....models.user import User
 from ....models.book import Book
 from ....models.book_comment import BookComment
@@ -80,8 +88,84 @@ async def upload_file(
             status_code=500,
             detail="Impossible d'enregistrer le fichier.",
         )
-    folder = "pdfs" if type == "pdf" else "covers"
-    return {"url": f"/uploads/{folder}/{filename}"}
+    if type == "pdf":
+        # The file is stored outside the static /uploads mount. The returned
+        # value is a storage marker; the actual download URL is issued after
+        # the Book row exists and the requester has passed access checks.
+        return {"url": f"/books/files/{filename}"}
+    return {"url": f"/uploads/covers/{filename}"}
+
+def _resolve_book_pdf_path(book: Book) -> Path:
+    """Resolve only a stored local PDF file; never accept an arbitrary path."""
+    if not book.file_url:
+        raise HTTPException(status_code=404, detail="Aucun PDF associé à ce livre.")
+
+    parsed = urlparse(book.file_url.strip())
+    filename = Path(parsed.path).name
+    if (
+        not filename
+        or not filename.lower().endswith(".pdf")
+        or filename in {".", ".."}
+        or "/" in filename
+        or "\\" in filename
+    ):
+        raise HTTPException(status_code=404, detail="Fichier PDF invalide.")
+
+    private_path = PDFS_DIR / filename
+    if private_path.is_file() and private_path.stat().st_size > 0:
+        return private_path
+
+    # Compatibility for documents uploaded by older versions. These files
+    # remain readable through this authenticated endpoint but are no longer
+    # exposed directly through StaticFiles.
+    legacy_path = LEGACY_PDFS_DIR / filename
+    if legacy_path.is_file() and legacy_path.stat().st_size > 0:
+        return legacy_path
+
+    raise HTTPException(status_code=404, detail="Le fichier PDF est introuvable.")
+
+
+@router.post("/{book_id}/playback-token")
+def create_book_playback_token(
+    book_id: int,
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    """Issue a temporary credential scoped to one authorized book document."""
+    book = _require_book_access(db, book_id, current_user)
+    _resolve_book_pdf_path(book)
+    lifetime = timedelta(minutes=15)
+    return {
+        "token": create_media_token(
+            user_id=current_user.id,
+            media_id=f"book:{book_id}",
+            expires_delta=lifetime,
+        ),
+        "expires_in": int(lifetime.total_seconds()),
+        "media_type": "application/pdf",
+    }
+
+
+@router.get("/{book_id}/file")
+def stream_book_pdf(
+    book_id: int,
+    current_user: User = Depends(get_current_user_from_query_or_header),
+    db: Session = Depends(get_db),
+):
+    """Serve a private PDF after user authorization or a short-lived scoped token."""
+    book = _require_book_access(db, book_id, current_user)
+    pdf_path = _resolve_book_pdf_path(book)
+    return FileResponse(
+        path=str(pdf_path),
+        media_type="application/pdf",
+        filename=f"book-{book_id}.pdf",
+        headers={
+            "Content-Disposition": f'inline; filename="book-{book_id}.pdf"',
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
 
 # ============================================================
 #  LIVRES - ROUTES PUBLIQUES
