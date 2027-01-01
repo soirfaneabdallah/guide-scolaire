@@ -14,7 +14,7 @@ from fastapi import (
 )
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
-from sqlalchemy import or_
+from sqlalchemy import and_, or_
 from sqlalchemy.exc import IntegrityError
 from typing import Optional, List
 from datetime import datetime, timedelta
@@ -248,11 +248,7 @@ async def generate_video(
             existing_job = db.query(VideoJob).filter(VideoJob.id == existing.job_id).first()
             if existing_job is not None:
                 quota = db.query(UserQuota).filter_by(user_id=current_user.id).first()
-                remaining = (
-                    max(0, quota.daily_limit_seconds - quota.used_seconds_today)
-                    if quota is not None
-                    else 0
-                )
+                remaining = quota.remaining_seconds if quota is not None else 0
                 return VideoGenerationResponse(
                     job_id=existing_job.id,
                     status=existing_job.status.value,
@@ -318,12 +314,22 @@ async def generate_video(
         quota.reset_if_needed()
         db.flush()
 
+        quota_conditions = [
+            UserQuota.id == quota.id,
+            UserQuota.used_seconds_today + duration <= UserQuota.daily_limit_seconds,
+        ]
+        if quota.weekly_limit_seconds is not None:
+            quota_conditions.append(
+                UserQuota.used_seconds_week + duration <= UserQuota.weekly_limit_seconds
+            )
+        if quota.monthly_limit_seconds is not None:
+            quota_conditions.append(
+                UserQuota.used_seconds_month + duration <= UserQuota.monthly_limit_seconds
+            )
+
         updated = (
             db.query(UserQuota)
-            .filter(
-                UserQuota.id == quota.id,
-                UserQuota.used_seconds_today + duration <= UserQuota.daily_limit_seconds,
-            )
+            .filter(and_(*quota_conditions))
             .update(
                 {
                     UserQuota.used_seconds_today: UserQuota.used_seconds_today + duration,
@@ -335,17 +341,40 @@ async def generate_video(
         )
         if updated != 1:
             db.rollback()
+            # A duplicate request may have committed while this request was
+            # checking quota. Resolve the idempotency key before returning 403.
+            if idempotency_key:
+                existing = (
+                    db.query(VideoQuotaReservation)
+                    .filter(
+                        VideoQuotaReservation.user_id == current_user.id,
+                        VideoQuotaReservation.idempotency_key == idempotency_key,
+                    )
+                    .first()
+                )
+                if existing is not None:
+                    existing_job = (
+                        db.query(VideoJob).filter(VideoJob.id == existing.job_id).first()
+                    )
+                    if existing_job is not None:
+                        quota = db.query(UserQuota).filter_by(user_id=current_user.id).first()
+                        remaining = quota.remaining_seconds if quota is not None else 0
+                        return VideoGenerationResponse(
+                            job_id=existing_job.id,
+                            status=existing_job.status.value,
+                            quota_remaining_seconds=remaining,
+                            quota_remaining_minutes=round(remaining / 60, 1),
+                            estimated_time_seconds=existing_job.estimated_duration_seconds,
+                            message="Cette demande a déjà été enregistrée.",
+                            video_url=existing_job.video_url,
+                        )
             quota = db.query(UserQuota).filter_by(user_id=current_user.id).first()
-            remaining = (
-                max(0, quota.daily_limit_seconds - quota.used_seconds_today)
-                if quota is not None
-                else 0
-            )
+            remaining = quota.remaining_seconds if quota is not None else 0
             raise HTTPException(
                 status_code=403,
                 detail={
                     "code": "QUOTA_EXCEEDED",
-                    "message": "Votre quota restant ne permet pas cette durée de vidéo.",
+                    "message": "Votre quota quotidien, hebdomadaire ou mensuel ne permet pas cette durée.",
                     "remaining_seconds": remaining,
                 },
             )
@@ -396,10 +425,7 @@ async def generate_video(
                 existing_job = db.query(VideoJob).filter(VideoJob.id == existing.job_id).first()
                 if existing_job is not None:
                     quota = db.query(UserQuota).filter_by(user_id=current_user.id).first()
-                    remaining = max(
-                        0,
-                        quota.daily_limit_seconds - quota.used_seconds_today,
-                    ) if quota is not None else 0
+                    remaining = quota.remaining_seconds if quota is not None else 0
                     return VideoGenerationResponse(
                         job_id=existing_job.id,
                         status=existing_job.status.value,
@@ -423,11 +449,8 @@ async def generate_video(
     return VideoGenerationResponse(
         job_id=job.id,
         status=job.status.value,
-        quota_remaining_seconds=max(0, quota.daily_limit_seconds - quota.used_seconds_today),
-        quota_remaining_minutes=round(
-            max(0, quota.daily_limit_seconds - quota.used_seconds_today) / 60,
-            1,
-        ),
+        quota_remaining_seconds=quota.remaining_seconds,
+        quota_remaining_minutes=round(quota.remaining_seconds / 60, 1),
         estimated_time_seconds=duration,
         message="Demande enregistrée. La préparation démarre dans la file de traitement.",
     )
