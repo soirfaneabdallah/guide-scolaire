@@ -9,6 +9,8 @@ class VideoScript extends Equatable {
     required this.id,
     required this.title,
     this.description,
+    this.learningObjectives = const [],
+    this.prerequisites = const [],
     required this.subjectId,
     required this.level,
     this.chapter,
@@ -30,6 +32,8 @@ class VideoScript extends Equatable {
   final String id;
   final String title;
   final String? description;
+  final List<String> learningObjectives;
+  final List<String> prerequisites;
 
   // Classification
   final int subjectId;
@@ -95,6 +99,8 @@ class VideoScript extends Equatable {
     String? id,
     String? title,
     String? description,
+    List<String>? learningObjectives,
+    List<String>? prerequisites,
     int? subjectId,
     String? level,
     String? chapter,
@@ -116,6 +122,8 @@ class VideoScript extends Equatable {
       id: id ?? this.id,
       title: title ?? this.title,
       description: description ?? this.description,
+      learningObjectives: learningObjectives ?? this.learningObjectives,
+      prerequisites: prerequisites ?? this.prerequisites,
       subjectId: subjectId ?? this.subjectId,
       level: level ?? this.level,
       chapter: chapter ?? this.chapter,
@@ -145,6 +153,12 @@ class VideoScript extends Equatable {
       id: json['id'] ?? '',
       title: json['title'] ?? 'Sans titre',
       description: json['description'],
+      learningObjectives: json['learning_objectives'] is List
+          ? List<String>.from(json['learning_objectives'])
+          : const [],
+      prerequisites: json['prerequisites'] is List
+          ? List<String>.from(json['prerequisites'])
+          : const [],
       subjectId: json['subject_id'] ?? 0,
       level: json['level'] ?? '3ème',
       chapter: json['chapter'],
@@ -179,6 +193,8 @@ class VideoScript extends Equatable {
       'id': id,
       'title': title,
       'description': description,
+      'learning_objectives': learningObjectives,
+      'prerequisites': prerequisites,
       'subject_id': subjectId,
       'level': level,
       'chapter': chapter,
@@ -202,6 +218,8 @@ class VideoScript extends Equatable {
   List<Object?> get props => [
         id,
         title,
+        learningObjectives,
+        prerequisites,
         subjectId,
         level,
         chapter,
