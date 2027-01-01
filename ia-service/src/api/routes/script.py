@@ -31,26 +31,6 @@ router = APIRouter(prefix="/api/script", tags=["Script"])
 
 
 # ============================================================
-# SINGLETON QWEN (évite de recharger le modèle à chaque appel)
-# ============================================================
-# ⚠️ Le chargement de Qwen prend ~5-10 secondes. Sans ce cache,
-# chaque question rechargerait le modèle — ce qui serait inutilisable.
-
-_qwen_client = None
-
-
-def _get_qwen():
-    """Retourne le client Qwen (chargé une seule fois)."""
-    global _qwen_client
-    if _qwen_client is None:
-        from src.services.llm.qwen import QwenLLM
-        logger.info("🚀 [Qwen] Chargement initial du modèle (une seule fois)...")
-        _qwen_client = QwenLLM()
-        logger.info("✅ [Qwen] Modèle prêt et réutilisé pour les prochains appels")
-    return _qwen_client
-
-
-# ============================================================
 # ROUTE 1 : GÉNÉRATION DE SCRIPT
 # ============================================================
 
@@ -162,13 +142,14 @@ async def generate_script(request: ScriptRequest):
             total_duration=total_duration,
         )
 
-    except Exception as e:
-        logger.error(f"❌ [Script] Erreur : {e}")
-        return ScriptResponse(
-            success=False,
-            title=request.prompt[:80],
-            error=str(e),
-        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("Échec de génération du script pédagogique.")
+        raise HTTPException(
+            status_code=503,
+            detail="Le service de conception pédagogique n'a pas pu produire le cours.",
+        ) from exc
 
 
 # ============================================================
