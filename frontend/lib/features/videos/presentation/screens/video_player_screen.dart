@@ -97,7 +97,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
     _apiClient = context.read<ApiClient>();
     _videoRepository = VideoRepository(apiClient: _apiClient);
     _provider = VideoPlayerProvider(
-      repository: VideoPlayerRepository(apiClient: apiClient),
+      repository: VideoPlayerRepository(apiClient: _apiClient),
       scriptId: widget.scriptId,
     );
     _provider.onSceneRegenerated = _reloadPlayer;
