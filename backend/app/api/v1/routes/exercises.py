@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from ....core.database import get_db
 from ....core.dependencies import get_current_active_user
 from ....models.exercise import Exercise, ExerciseAttempt
+from ....models.chapter import Chapter
 from ....models.subject import Subject
 from ....models.user import User
 from ....services.exercise_grading import grade_answer
@@ -26,6 +27,8 @@ STAFF_ROLES = {"teacher", "admin", "educator"}
 
 class ExerciseCreate(BaseModel):
     subject_id: int = Field(gt=0)
+    chapter_id: Optional[int] = Field(default=None, gt=0)
+    learning_objective: str = Field(default="", max_length=2000)
     title: str = Field(min_length=3, max_length=180)
     description: str = Field(default="", max_length=3000)
     question: str = Field(min_length=3, max_length=12000)
@@ -91,6 +94,26 @@ def _validate_answer_configuration(payload: ExerciseCreate) -> None:
         raise HTTPException(status_code=422, detail="Une réponse libre doit être corrigée par un enseignant.")
 
 
+def _validated_chapter(db: Session, payload: ExerciseCreate) -> Optional[Chapter]:
+    if payload.chapter_id is None:
+        return None
+    chapter = db.query(Chapter).filter(
+        Chapter.id == payload.chapter_id,
+        Chapter.subject_id == payload.subject_id,
+    ).first()
+    if chapter is None:
+        raise HTTPException(
+            status_code=422,
+            detail="Le chapitre sélectionné n'appartient pas à cette matière.",
+        )
+    if chapter.level and chapter.level.strip().casefold() != payload.level.strip().casefold():
+        raise HTTPException(
+            status_code=422,
+            detail="Le chapitre sélectionné ne correspond pas au niveau de l'exercice.",
+        )
+    return chapter
+
+
 def _exercise_payload(
     exercise: Exercise,
     attempt_count: int = 0,
@@ -106,6 +129,9 @@ def _exercise_payload(
         "subject": exercise.subject.name if exercise.subject else "",
         "subject_id": exercise.subject_id,
         "subject_slug": exercise.subject.slug if exercise.subject else "",
+        "chapter_id": exercise.chapter_id,
+        "chapter": exercise.chapter.name if exercise.chapter else None,
+        "learning_objective": exercise.learning_objective or "",
         "level": exercise.level,
         "difficulty": exercise.difficulty,
         "answer_type": exercise.answer_type,
@@ -384,9 +410,12 @@ def create_exercise(
     subject = db.query(Subject).filter(Subject.id == payload.subject_id).first()
     if subject is None:
         raise HTTPException(status_code=404, detail="Matière introuvable.")
+    chapter = _validated_chapter(db, payload)
 
     exercise = Exercise(
         subject_id=payload.subject_id,
+        chapter_id=chapter.id if chapter else None,
+        learning_objective=payload.learning_objective.strip(),
         created_by=current_user.id,
         title=payload.title.strip(),
         description=payload.description.strip(),
