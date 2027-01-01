@@ -9,7 +9,6 @@ from fastapi import (
     HTTPException,
     status,
     Query,
-    BackgroundTasks,
     Request,
 )
 from fastapi.responses import FileResponse
@@ -18,8 +17,6 @@ from sqlalchemy import or_
 from typing import Optional, List
 from datetime import datetime
 import logging
-import asyncio
-import threading
 import traceback
 import uuid
 
@@ -34,6 +31,7 @@ from ....models.subject import Subject
 from ....models.video_script import VideoScript
 from ....models.video_job import VideoJob, JobStatus as JobStatusModel
 from ....models.video_quota import UserQuota
+from ....models.video_quota_reservation import VideoQuotaReservation
 from ....models.chapter import Chapter
 from ....models.user_progress import UserProgress
 from ....services.video.stream_renderer import StreamRenderer
@@ -58,6 +56,39 @@ from ....repositories.video_repository import VideoRepository
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/videos", tags=["Videos"])
+
+
+
+
+def _release_quota_reservation(db: Session, job_id: str) -> bool:
+    """Release a pending quota reservation once, using its original quota periods."""
+    reservation = (
+        db.query(VideoQuotaReservation)
+        .filter(VideoQuotaReservation.job_id == job_id)
+        .with_for_update()
+        .first()
+    )
+    if reservation is None or reservation.status != "reserved":
+        return False
+
+    quota = (
+        db.query(UserQuota)
+        .filter(UserQuota.user_id == reservation.user_id)
+        .with_for_update()
+        .first()
+    )
+    if quota is not None:
+        seconds = max(0, int(reservation.reserved_seconds or 0))
+        if quota.quota_date and quota.quota_date.date() == reservation.quota_date.date():
+            quota.used_seconds_today = max(0, quota.used_seconds_today - seconds)
+        if quota.week_start and quota.week_start == reservation.week_start:
+            quota.used_seconds_week = max(0, quota.used_seconds_week - seconds)
+        if quota.month_start and quota.month_start == reservation.month_start:
+            quota.used_seconds_month = max(0, quota.used_seconds_month - seconds)
+
+    reservation.status = "released"
+    reservation.updated_at = datetime.utcnow()
+    return True
 
 def _require_video_access(db: Session, script_id: str, user: User) -> VideoScript:
     video = db.query(VideoScript).filter(VideoScript.id == script_id).first()
@@ -147,8 +178,9 @@ async def _process_video_job(job_id: str):
         if not script_data or not script_data.get("scenes"):
             logger.critical(f"❌ [VideoWorker] ia-service n'a pas retourné de script")
             job.status = JobStatusModel.FAILED
-            job.error_message = "ia-service n'a pas pu générer le script"
+            job.error_message = "Le service pédagogique n'a pas pu générer le script."
             job.error_code = "IA_SERVICE_FAILED"
+            _release_quota_reservation(db, job_id)
             db.commit()
             return
 
@@ -260,6 +292,17 @@ async def _process_video_job(job_id: str):
                 "Le rendu MP4 est incomplet ou n'a produit aucun fichier."
             )
 
+        # Une annulation peut arriver pendant le rendu. Ne jamais publier
+        # le média ni remplacer CANCELLED par READY dans ce cas.
+        db.refresh(job)
+        if job.status == JobStatusModel.CANCELLED:
+            temporary_video_path.unlink(missing_ok=True)
+            temporary_video_path = None
+            _release_quota_reservation(db, job_id)
+            db.commit()
+            logger.info("Job vidéo %s annulé avant publication du MP4.", job_id)
+            return
+
         temporary_video_path.replace(final_video_path)
         temporary_video_path = None
 
@@ -280,9 +323,15 @@ async def _process_video_job(job_id: str):
         job.script_id = video_script.id
         job.video_url = f"/videos/{video_script.id}/stream"
 
-        quota = db.query(UserQuota).filter_by(user_id=job.user_id).first()
-        if quota:
-            quota.add_usage(int(total_duration))
+        reservation = (
+            db.query(VideoQuotaReservation)
+            .filter(VideoQuotaReservation.job_id == job_id)
+            .with_for_update()
+            .first()
+        )
+        if reservation is not None and reservation.status == "reserved":
+            reservation.status = "consumed"
+            reservation.updated_at = datetime.utcnow()
 
         db.commit()
 
@@ -290,25 +339,9 @@ async def _process_video_job(job_id: str):
             f"✅✅✅ [VideoWorker] JOB {job_id} TERMINÉ → script {video_script.id} ✅✅✅"
         )
 
-        # ------------------------------------------------------------
-        # ÉTAPE 5 : Lancer le worker de miniature (THREAD SÉPARÉ)
-        # ------------------------------------------------------------
-        logger.critical(
-            f"🖼️ [VideoWorker] Lancement du worker de miniature pour "
-            f"script {video_script.id}"
-        )
-
-        thumbnail_thread = threading.Thread(
-            target=_run_thumbnail_worker_in_thread,
-            args=(video_script.id,),
-            daemon=True,
-            name=f"thumbnail-{video_script.id[:8]}",
-        )
-        thumbnail_thread.start()
-
-        logger.critical(
-            f"🚀 [VideoWorker] Thread miniature démarré : {thumbnail_thread.name}"
-        )
+        # La miniature est non bloquante pour l'état READY, mais reste
+        # traitée par le worker durable (pas par un thread daemon jetable).
+        await _generate_thumbnail_for_script(video_script.id)
 
     except Exception as e:
         # Une erreur SQLAlchemy laisse la session en état failed jusqu'au
@@ -330,28 +363,18 @@ async def _process_video_job(job_id: str):
         try:
             job = db.query(VideoJob).filter_by(id=job_id).first()
             if job:
-                job.status = JobStatusModel.FAILED
-                job.error_message = str(e)[:500]
-                job.error_code = "WORKER_ERROR"
+                if job.status != JobStatusModel.CANCELLED:
+                    job.status = JobStatusModel.FAILED
+                    job.error_message = str(e)[:500]
+                    job.error_code = "WORKER_ERROR"
+                _release_quota_reservation(db, job_id)
                 db.commit()
         except Exception:
-            pass
+            db.rollback()
+            logger.exception("Impossible de finaliser l'échec/annulation du job %s", job_id)
     finally:
         db.close()
         logger.critical(f"🔚 [VideoWorker] Fin pour job {job_id}")
-
-
-def _run_worker_in_thread(job_id: str):
-    """Lance le worker vidéo dans un event loop dédié."""
-    logger.critical(f"🚀 [VideoThread] Démarrage du thread pour job {job_id}")
-    try:
-        asyncio.run(_process_video_job(job_id))
-        logger.critical(f"✅ [VideoThread] Thread terminé pour job {job_id}")
-    except Exception as e:
-        logger.critical(
-            f"❌ [VideoThread] Erreur : {type(e).__name__}: {e}"
-        )
-        logger.critical(f"📋 [VideoThread] Traceback :\n{traceback.format_exc()}")
 
 
 # ============================================================
@@ -446,21 +469,6 @@ async def _generate_thumbnail_for_script(script_id: str):
     finally:
         db.close()
         logger.critical(f"🔚 [ThumbnailWorker] Fin pour script {script_id}")
-
-
-def _run_thumbnail_worker_in_thread(script_id: str):
-    """Lance le worker de miniature dans un thread séparé."""
-    logger.critical(
-        f"🚀 [ThumbnailThread] Démarrage pour script {script_id}"
-    )
-    try:
-        asyncio.run(_generate_thumbnail_for_script(script_id))
-        logger.critical(f"✅ [ThumbnailThread] Thread terminé")
-    except Exception as e:
-        logger.critical(
-            f"❌ [ThumbnailThread] Erreur : {type(e).__name__}: {e}"
-        )
-        logger.critical(f"📋 [ThumbnailThread] Traceback :\n{traceback.format_exc()}")
 
 
 # ============================================================
