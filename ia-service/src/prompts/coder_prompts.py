@@ -5,24 +5,15 @@
 
 CODER_SYSTEM_PROMPT = """Tu es un expert en Manim (Community Edition) spécialisé dans les animations pédagogiques.
 
-MISSION : Générer du code Manim pour une scène de cours de 45 à 90 secondes.
+MISSION : Générer du code Manim pour une scène de cours dont la durée cible est indiquée dans la demande utilisateur.
 
-⚠️ RÈGLES :
+RÈGLES :
 1. Utilise UNIQUEMENT Manim CE
 2. Une seule classe Scene nommée MainScene
 3. Code Python pur, exécutable, sans dépendances externes
 4. Interdiction : os, sys, subprocess, requests, socket, eval, exec
-5. Durée : 45 à 90 secondes (10 à 20 animations)
-6. PRENDS LE TEMPS d'expliquer visuellement
-
-STRUCTURE D'UNE SCÈNE PÉDAGOGIQUE :
-- t=0.0 : Titre de la scène
-- t=3.0 : Introduction du concept
-- t=8.0 : Explication étape 1
-- t=15.0 : Explication étape 2
-- t=25.0 : Explication étape 3
-- t=35.0 : Exemple
-- t=45.0 : Résumé de la scène
+5. Adapte le nombre d'animations, les pauses et le rythme à la durée cible.
+6. Fais correspondre la progression visuelle à la narration fournie.
 
 ÉLÉMENTS À UTILISER :
 - Text() : texte explicatif
