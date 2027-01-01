@@ -4,7 +4,10 @@
 # ============================================================
 
 import logging
-from fastapi import FastAPI
+import os
+from fastapi import FastAPI, HTTPException
+
+from src.services.llm.ollama_client import OllamaClient
 
 from .api.routes import router
 from src.api.routes import tts as tts_routes
@@ -76,7 +79,31 @@ async def root():
 
 @app.get("/health")
 async def health():
+    """Liveness probe: the IA process is running."""
     return {"status": "ok", "service": "ia-service"}
+
+
+@app.get("/ready")
+async def ready():
+    """Readiness probe: internal auth is configured and the selected model exists."""
+    if len(os.getenv("IA_SERVICE_INTERNAL_TOKEN", "").strip()) < 32:
+        raise HTTPException(
+            status_code=503,
+            detail="Le jeton interne du service IA n'est pas configuré.",
+        )
+
+    model_client = OllamaClient()
+    if not await model_client.check_health():
+        raise HTTPException(
+            status_code=503,
+            detail="Le fournisseur IA ou le modèle configuré n'est pas prêt.",
+        )
+
+    return {
+        "status": "ready",
+        "provider": model_client.PROVIDER,
+        "model": model_client.active_model,
+    }
 
 
 # ============================================================
