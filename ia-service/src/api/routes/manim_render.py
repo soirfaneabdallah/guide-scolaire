@@ -3,14 +3,16 @@
 # DESCRIPTION: Rendu Manim → MP4 bytes
 # ============================================================
 
+import hmac
 import logging
+import os
 import subprocess
 import sys
 import tempfile
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Header, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel
 
@@ -30,7 +32,10 @@ QUALITY_DIRS = {"l": "480p15", "m": "720p30", "h": "1080p60"}
 
 
 @router.post("/render")
-async def render_manim(request: ManimRenderRequest):
+async def render_manim(
+    request: ManimRenderRequest,
+    x_ia_service_token: str | None = Header(default=None),
+):
     """
     Rend du code Manim en MP4.
 
@@ -39,6 +44,18 @@ async def render_manim(request: ManimRenderRequest):
     ⚠️ Le code est validé AST avant rendu.
     ⚠️ Aucun fichier n'est stocké de façon permanente.
     """
+    expected_token = os.environ.get("IA_SERVICE_INTERNAL_TOKEN", "").strip()
+    if not expected_token:
+        raise HTTPException(
+            status_code=503,
+            detail="Service Manim indisponible : jeton interne non configuré.",
+        )
+    if not x_ia_service_token or not hmac.compare_digest(
+        x_ia_service_token,
+        expected_token,
+    ):
+        raise HTTPException(status_code=401, detail="Authentification interne requise.")
+
     if not request.code.strip():
         raise HTTPException(400, detail="Code Manim vide")
 
