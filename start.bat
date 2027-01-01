@@ -22,6 +22,13 @@ set "BACKEND_PORT=8000"
 set "IA_PORT=8002"
 set "FRONTEND_PORT=3000"
 
+REM Jeton local partagé entre backend et ia-service pour protéger Manim.
+REM En production, définir un jeton aléatoire de 32 caractères minimum
+REM dans l'environnement des deux services (ne pas réutiliser cette valeur).
+if not defined IA_SERVICE_INTERNAL_TOKEN (
+    set "IA_SERVICE_INTERNAL_TOKEN=local-dev-only-ia-render-token-change-before-deployment-2027"
+)
+
 REM 👉 Navigateur cible : chrome, edge, firefox
 set "BROWSER=chrome"
 
