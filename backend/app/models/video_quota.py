@@ -55,11 +55,16 @@ class UserQuota(Base):
             reset_needed = True
 
         # Weekly quota (Monday at midnight, not a rolling seven-day window)
-        if self.week_start is None or self.week_start.date() != week_start.date():
+        same_calendar_week = (
+            self.week_start is not None
+            and self.week_start.isocalendar()[:2] == week_start.isocalendar()[:2]
+        )
+        if not same_calendar_week:
             self.used_seconds_week = 0
             self.week_start = week_start
             reset_needed = True
         elif self.week_start != week_start:
+            # Normalize legacy timestamps without losing usage booked this week.
             self.week_start = week_start
             reset_needed = True
 
