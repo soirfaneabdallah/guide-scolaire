@@ -37,31 +37,41 @@ class UserQuota(Base):
     extra_allowed = Column(JSON, default={})
     
     def reset_if_needed(self) -> bool:
-        """Reinitialise les quotas si necessaire"""
+        """Reset daily, weekly and monthly counters at calendar boundaries."""
         now = datetime.utcnow()
         reset_needed = False
-        
-        # Quota journalier
-        if self.quota_date.date() < now.date():
+
+        day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        week_start = day_start - timedelta(days=day_start.weekday())
+        month_start = day_start.replace(day=1)
+
+        # Daily quota
+        if self.quota_date is None or self.quota_date.date() < day_start.date():
             self.used_seconds_today = 0
-            self.quota_date = now
+            self.quota_date = day_start
             reset_needed = True
-        
-        # Quota hebdomadaire
-        week_start = now - timedelta(days=now.weekday())
-        if self.week_start < week_start:
+        elif self.quota_date != day_start:
+            self.quota_date = day_start
+            reset_needed = True
+
+        # Weekly quota (Monday at midnight, not a rolling seven-day window)
+        if self.week_start is None or self.week_start < week_start:
             self.used_seconds_week = 0
             self.week_start = week_start
             reset_needed = True
-        
-        # Quota mensuel
-        if self.month_start.month < now.month or self.month_start.year < now.year:
+
+        # Monthly quota
+        if (
+            self.month_start is None
+            or self.month_start.year != month_start.year
+            or self.month_start.month != month_start.month
+        ):
             self.used_seconds_month = 0
-            self.month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+            self.month_start = month_start
             reset_needed = True
-        
+
         return reset_needed
-    
+
     @property
     def remaining_seconds(self) -> int:
         """Temps restant aujourd'hui"""
