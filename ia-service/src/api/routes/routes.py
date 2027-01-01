@@ -1,33 +1,30 @@
 # ============================================================
-# FICHIER: ia-service/src/api/routes.py
-# DESCRIPTION: Routes API pour le service IA
+# FICHIER: ia-service/src/api/routes/routes.py
+# DESCRIPTION: Routes de tutorat et de préparation pédagogique
 # ============================================================
 
-from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
-from typing import Optional, List, Dict, Any
 import logging
-import traceback
+import os
+import re
+from typing import Optional
 
-from src.services.llm.qwen import QwenLLM
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
+
 from src.prompts import build_prompt, build_video_prompt
+from src.services.llm.ollama_client import OllamaClient
 
 logger = logging.getLogger(__name__)
-
 router = APIRouter()
 
 
-# ============================================================
-# MODÈLES
-# ============================================================
-
 class AskRequest(BaseModel):
-    question: str
-    level: str = "3ème"
-    subject: Optional[str] = None
-    history: Optional[List[Dict[str, str]]] = []
-    session_id: Optional[str] = None
-    turn_number: int = 1
+    question: str = Field(min_length=2, max_length=8000)
+    level: str = Field(default="3ème", max_length=40)
+    subject: Optional[str] = Field(default=None, max_length=100)
+    history: list[dict[str, str]] = Field(default_factory=list, max_length=20)
+    session_id: Optional[str] = Field(default=None, max_length=128)
+    turn_number: int = Field(default=1, ge=1, le=10000)
 
 
 class AskResponse(BaseModel):
@@ -38,203 +35,188 @@ class AskResponse(BaseModel):
     concept: Optional[str] = None
     needs_video_generation: bool = False
     video_prompt: Optional[str] = None
-    model_used: str = "qwen"
+    model_used: str = "ollama"
 
 
 class VideoRequest(BaseModel):
-    concept: str
-    level: str = "3ème"
-    subject: Optional[str] = None
-    duration_sec: int = 90
-    history: Optional[List[Dict[str, str]]] = []
+    concept: str = Field(min_length=3, max_length=1000)
+    level: str = Field(default="3ème", max_length=40)
+    subject: Optional[str] = Field(default=None, max_length=100)
+    duration_sec: int = Field(default=90, ge=30, le=600)
+    history: list[dict[str, str]] = Field(default_factory=list, max_length=20)
 
 
-# ============================================================
-# ROUTES
-# ============================================================
+def _clean_history(history: list[dict[str, str]]) -> list[dict[str, str]]:
+    """Keep a bounded, role-checked conversation context."""
+    cleaned = []
+    for message in history[-10:]:
+        role = message.get("role", "")
+        content = (message.get("content") or "").strip()
+        if role in {"user", "assistant"} and content:
+            cleaned.append({"role": role, "content": content[:2000]})
+    return cleaned
 
-@router.post("/ask")
+
+def _video_intent(question: str) -> dict:
+    """Detect explicit video creation requests; learning verbs alone do not count."""
+    normalized = question.casefold()
+    explicit_media = bool(
+        re.search(r"\b(vidéo|video|animation|animé|animée|simulation)\b", normalized)
+    )
+    creation_verb = bool(
+        re.search(
+            r"\b(génère|genere|crée|cree|produis|prépare|prepare|montre|visualise)\b",
+            normalized,
+        )
+    )
+    wants_video = explicit_media and creation_verb
+    return {
+        "wants_video": wants_video,
+        "concept": question.strip() if wants_video else None,
+        "confidence": 0.95 if wants_video else 0.0,
+    }
+
+
+@router.post("/ask", response_model=AskResponse)
 async def ask(request: AskRequest):
+    """Answer a learner with the configured Ollama model.
+
+    The endpoint never substitutes a canned phrase for a missing model
+    response. A dependency failure is explicit, so the application can show
+    a retry state rather than store fabricated educational content.
     """
-    Point d'entrée principal pour les questions.
-    Maintient le contexte grâce à l'historique.
-    """
-    try:
-        logger.info(f"📝 Question: {request.question[:50]}...")
-        logger.info(f"📚 Niveau: {request.level}")
-        logger.info(f"📖 Matière: {request.subject or 'général'}")
-        logger.info(f"📋 Historique: {len(request.history or [])} messages")
-        
-        # ✅ Initialiser Qwen avec le niveau
-        llm = QwenLLM()
-        llm.set_user_level(request.level)
-        
-        # ✅ RECHARGER L'HISTORIQUE DANS QWEN
-        if request.history:
-            logger.info(f"🔄 Rechargement de {len(request.history)} messages d'historique")
-            for msg in request.history:
-                role = msg.get("role", "user")
-                content = msg.get("content", "")
-                if content:
-                    llm.add_to_history(role, content)
-        
-        # ✅ Construire les prompts avec le contexte
-        history_summary = ""
-        if request.history:
-            # Résumé des derniers messages pour le prompt
-            recent = request.history[-6:]
-            history_lines = []
-            for msg in recent:
-                role = "Élève" if msg.get("role") == "user" else "Professeur"
-                content = msg.get("content", "")[:200]
-                history_lines.append(f"{role}: {content}")
-            history_summary = "\n".join(history_lines)
-        
-        system_prompt, user_prompt = build_prompt(
-            question=request.question,
+    question = request.question.strip()
+    history = _clean_history(request.history)
+    history_lines = []
+    for message in history[-8:]:
+        role = "Élève" if message["role"] == "user" else "Tuteur"
+        history_lines.append(f"{role}: {message['content'][:500]}")
+
+    subject = (request.subject or "général").strip() or "général"
+    system_prompt, user_prompt = build_prompt(
+        question=question,
+        level=request.level,
+        subject=subject,
+        history_summary="\n".join(history_lines),
+        turn_number=request.turn_number,
+    )
+
+    llm = OllamaClient()
+    response = await llm.complete(
+        system=system_prompt,
+        user=user_prompt,
+        max_tokens=700,
+        temperature=0.25,
+    )
+    if not response or not response.strip():
+        logger.error("Le modèle Ollama n'a pas produit de réponse pédagogique.")
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Le tuteur pédagogique n'a pas produit de réponse. "
+                "Vérifiez Ollama et le modèle configuré."
+            ),
+        )
+
+    video_intent = _video_intent(question)
+    video_prompt = None
+    if video_intent["wants_video"]:
+        _, video_prompt = build_video_prompt(
+            conversation_history=history,
+            concept=question,
             level=request.level,
-            subject=request.subject or "général",
-            history_summary=history_summary,
-            turn_number=request.turn_number
+            subject=subject,
+            duration_sec=90,
         )
-        
-        # ✅ Générer la réponse avec le contexte
-        response = llm.generate(
-            prompt=user_prompt,
-            system_message=system_prompt,
-            max_new_tokens=512
-        )
-        
-        # ✅ Détecter l'intention vidéo
-        intent = llm.detect_video_intent(request.question)
-        
-        logger.info(f"✅ Réponse générée: {response[:50]}...")
-        
-        return {
-            "response": response,
-            "intent": request.question,
-            "subject": request.subject or "général",
-            "wants_video": intent.get("wants_video", False),
-            "concept": intent.get("concept"),
-            "needs_video_generation": intent.get("wants_video", False) and intent.get("confidence", 0.0) >= 0.6,
-            "video_prompt": llm._generate_video_prompt(request.question, intent.get("concept", "le concept")) if intent.get("wants_video", False) else None,
-            "model_used": "qwen"
-        }
-        
-    except Exception as e:
-        logger.error(f"❌ Erreur: {str(e)}")
-        logger.error(traceback.format_exc())
-        return {
-            "response": f"Je n'ai pas pu générer une réponse. Erreur: {str(e)}",
-            "error": str(e),
-            "model_used": "error"
-        }
+
+    return AskResponse(
+        response=response.strip(),
+        intent=question,
+        subject=subject,
+        wants_video=video_intent["wants_video"],
+        concept=video_intent["concept"],
+        needs_video_generation=video_intent["wants_video"],
+        video_prompt=video_prompt,
+        model_used=os.getenv("OLLAMA_MODEL", "qwen2.5:1.5b"),
+    )
 
 
 @router.post("/video_prompt")
 async def generate_video_prompt(request: VideoRequest):
-    """
-    Génère un prompt spécialisé pour la vidéo.
-    """
-    try:
-        logger.info(f"🎬 Demande vidéo: {request.concept}")
-        logger.info(f"📚 Niveau: {request.level}")
-        
-        system_prompt, user_prompt = build_video_prompt(
-            conversation_history=request.history or [],
-            concept=request.concept,
-            level=request.level,
-            subject=request.subject or "général",
-            duration_sec=request.duration_sec
-        )
-        
-        return {
-            "system_prompt": system_prompt,
-            "user_prompt": user_prompt,
-            "concept": request.concept,
-            "level": request.level
-        }
-        
-    except Exception as e:
-        logger.error(f"❌ Erreur video: {str(e)}")
-        logger.error(traceback.format_exc())
-        raise HTTPException(status_code=500, detail=str(e))
+    """Build the educational prompt passed to the video-script generator."""
+    system_prompt, user_prompt = build_video_prompt(
+        conversation_history=_clean_history(request.history),
+        concept=request.concept.strip(),
+        level=request.level,
+        subject=request.subject or "général",
+        duration_sec=request.duration_sec,
+    )
+    return {
+        "system_prompt": system_prompt,
+        "user_prompt": user_prompt,
+        "concept": request.concept.strip(),
+        "level": request.level,
+        "subject": request.subject or "général",
+        "duration_seconds": request.duration_sec,
+    }
 
 
 @router.get("/test")
 async def test():
-    """Route de test pour vérifier que l'API fonctionne."""
-    return {"message": "API fonctionne correctement !"}
+    return {"message": "API IA opérationnelle"}
 
 
 @router.get("/status")
 async def status():
-    """
-    Vérifie le statut du service IA et du modèle.
-    """
-    try:
-        llm = QwenLLM()
-        return {
-            "status": "ok",
-            "model": "Qwen/Qwen2.5-0.5B-Instruct",
-            "device": llm.device,
-            "model_loaded": llm._model_loaded if hasattr(llm, '_model_loaded') else True
-        }
-    except Exception as e:
-        return {
-            "status": "error",
-            "error": str(e)
-        }
+    """Readiness and configured model status."""
+    llm = OllamaClient()
+    model_ready = await llm.check_health()
+    return {
+        "status": "ok" if model_ready else "degraded",
+        "provider": "ollama",
+        "model": llm.MODEL,
+        "model_ready": model_ready,
+    }
 
 
 @router.get("/health")
 async def health():
-    """
-    Health check du service IA.
-    """
-    return {"status": "healthy", "service": "ia-service"}
+    """Liveness probe: the IA API process is running."""
+    return {"status": "ok", "service": "ia-service"}
+
+
+@router.get("/ready")
+async def ready():
+    """Readiness probe: the API and configured model are usable."""
+    llm = OllamaClient()
+    if not await llm.check_health():
+        raise HTTPException(
+            status_code=503,
+            detail="Ollama ou le modèle configuré n'est pas prêt.",
+        )
+    return {"status": "ready", "provider": "ollama", "model": llm.MODEL}
 
 
 @router.post("/clear")
 async def clear_session(request: dict):
-    """
-    Efface le contexte d'une session.
-    """
-    session_id = request.get("session_id")
-    if session_id:
-        logger.info(f"🧹 Session effacée: {session_id}")
-        return {"message": f"Session {session_id} effacée"}
-    return {"message": "Aucune session spécifiée"}
+    """Compatibility endpoint; conversation state is persisted by the backend."""
+    session_id = str(request.get("session_id") or "").strip()
+    return {
+        "message": "Le service IA est sans état conversationnel.",
+        "session_id": session_id or None,
+    }
 
-
-# ============================================================
-# ROUTE POUR LE RAG (à développer)
-# ============================================================
 
 @router.post("/rag/search")
 async def rag_search(request: dict):
-    """
-    Recherche des documents dans la base de connaissances.
-    """
-    query = request.get("query", "")
-    filters = request.get("filters", {})
-    top_k = request.get("top_k", 5)
-    
-    logger.info(f"📚 Recherche RAG: {query}")
-    logger.info(f"   Filtres: {filters}")
-    
-    # TODO: Implémenter la recherche réelle
-    # Pour l'instant, simulation
-    results = [
-        {
-            "content": f"Information sur '{query}' trouvée dans la base de connaissances.",
-            "source": "base_connaissances",
-            "score": 0.95
-        }
-    ]
-    
-    return {
-        "query": query,
-        "results": results,
-        "total": len(results)
-    }
+    """Fail closed until a curated, indexed and source-attributed corpus exists."""
+    query = str(request.get("query") or "").strip()
+    if not query:
+        raise HTTPException(status_code=422, detail="Une requête documentaire est requise.")
+    raise HTTPException(
+        status_code=503,
+        detail=(
+            "La recherche documentaire vérifiée n'est pas encore configurée. "
+            "Aucune source fictive ne sera retournée."
+        ),
+    )
