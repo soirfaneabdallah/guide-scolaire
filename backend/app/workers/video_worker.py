@@ -107,14 +107,15 @@ def _claim_next_job() -> Optional[str]:
         )
 
         for candidate in pending_jobs:
-            backoff_seconds = min(
-                900,
-                15 * (2 ** max(0, int(candidate.error_retries or 0))),
-            )
-            if candidate.updated_at and candidate.updated_at > now - timedelta(
-                seconds=backoff_seconds
-            ):
-                continue
+            retries = max(0, int(candidate.error_retries or 0))
+            # Brand-new jobs are eligible immediately. Backoff only applies
+            # after a worker-recovery attempt.
+            if retries > 0:
+                backoff_seconds = min(900, 15 * (2 ** retries))
+                if candidate.updated_at and candidate.updated_at > now - timedelta(
+                    seconds=backoff_seconds
+                ):
+                    continue
 
             claimed = (
                 db.query(VideoJob)
@@ -214,6 +215,26 @@ async def run_worker() -> None:
                 pass
 
 
+
+async def run_worker_supervised() -> None:
+    """Restart the queue consumer after unexpected process-local exceptions."""
+    retry_delay = 5
+    while True:
+        try:
+            await run_worker()
+            return
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception(
+                "Le worker vidéo s'est arrêté de manière inattendue; "
+                "redémarrage dans %s secondes.",
+                retry_delay,
+            )
+            await asyncio.sleep(retry_delay)
+            retry_delay = min(60, retry_delay * 2)
+
+
 def main() -> None:
     logging.basicConfig(
         level=os.getenv("LOG_LEVEL", "INFO").upper(),
@@ -233,7 +254,7 @@ def main() -> None:
         except (ValueError, OSError):
             pass
 
-    worker_task = loop.create_task(run_worker())
+    worker_task = loop.create_task(run_worker_supervised())
     try:
         loop.run_until_complete(stop_event.wait())
     except KeyboardInterrupt:
