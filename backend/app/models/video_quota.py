@@ -55,8 +55,11 @@ class UserQuota(Base):
             reset_needed = True
 
         # Weekly quota (Monday at midnight, not a rolling seven-day window)
-        if self.week_start is None or self.week_start < week_start:
+        if self.week_start is None or self.week_start.date() != week_start.date():
             self.used_seconds_week = 0
+            self.week_start = week_start
+            reset_needed = True
+        elif self.week_start != week_start:
             self.week_start = week_start
             reset_needed = True
 
