@@ -11,14 +11,12 @@ class ChatProvider extends ChangeNotifier {
     required AuthProvider authProvider,
     required int subjectId,
   })  : _chatRepository = chatRepository,
-        _authProvider = authProvider,
         _subjectId = subjectId {
     // ✅ Charger l'historique automatiquement à la création
     loadHistory();
   }
 
   final ChatRepository _chatRepository;
-  final AuthProvider _authProvider;
   int _subjectId;
 
   final List<Message> _messages = [];

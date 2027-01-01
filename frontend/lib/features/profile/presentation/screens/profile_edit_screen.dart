@@ -1,9 +1,7 @@
 // frontend/lib/features/profile/presentation/screens/profile_edit_screen.dart
 
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:dio/dio.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/config/environment.dart';
@@ -29,7 +27,6 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
   final _bioController = TextEditingController();
   
   // État
-  File? _selectedAvatar;
   String? _currentAvatarUrl;
   bool _isLoading = false;
   bool _isAvatarUploading = false;
@@ -56,8 +53,8 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
     final user = auth.user;
     
     if (user != null) {
-      _firstNameController.text = user.firstName ?? '';
-      _lastNameController.text = user.lastName ?? '';
+      _firstNameController.text = user.firstName;
+      _lastNameController.text = user.lastName;
       _levelController.text = user.level ?? '';
       _schoolController.text = user.school ?? '';
       _phoneController.text = user.phoneNumber ?? '';
@@ -130,7 +127,6 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
                       _currentAvatarUrl = _buildFullUrl(url);
                     } else {
                       _currentAvatarUrl = null;
-                      _selectedAvatar = null;
                     }
                   });
                 },
@@ -340,6 +336,14 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
     required bool isDark,
     bool enabled = true,
   }) {
+    // Dédupliquer les options et conserver une ancienne valeur de profil
+    // (par exemple « Collège ») même si elle n'est plus dans la liste standard.
+    final normalizedValue = value.trim();
+    final uniqueItems = <String>{
+      ...items.map((item) => item.trim()).where((item) => item.isNotEmpty),
+      if (normalizedValue.isNotEmpty) normalizedValue,
+    }.toList();
+
     return Container(
       decoration: BoxDecoration(
         color: isDark ? AppColors.darkBackground : AppColors.background,
@@ -349,7 +353,7 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
         ),
       ),
       child: DropdownButtonFormField<String>(
-        value: value.isNotEmpty ? value : null,
+        initialValue: uniqueItems.contains(normalizedValue) ? normalizedValue : null,
         decoration: InputDecoration(
           labelText: label,
           prefixIcon: Icon(icon, color: AppColors.textSecondary),
@@ -365,7 +369,7 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
           color: isDark ? AppColors.textWhite : AppColors.textPrimary,
           fontSize: 15,
         ),
-        items: items.map((item) {
+        items: uniqueItems.map((item) {
           return DropdownMenuItem<String>(
             value: item,
             child: Text(item),

@@ -24,7 +24,10 @@ class IAServiceClient:
         self,
         prompt: str,
         duration_seconds: int = 180,
-        n_scenes: int = 8,
+        n_scenes: int = 4,
+        subject: str = "Général",
+        level: str = "4ème",
+        language: str = "fr",
     ) -> Optional[dict]:
         """
         Demande à ia-service de générer un script complet.
@@ -54,7 +57,10 @@ class IAServiceClient:
                     f"{self.BASE_URL}/api/script/generate",
                     json={
                         "prompt": prompt,
-                        "duration_seconds": duration_seconds,
+                        "subject": subject,
+                        "level": level,
+                        "language": language,
+                        "target_duration": duration_seconds,
                         "n_scenes": n_scenes,
                     },
                 )
@@ -88,8 +94,24 @@ class IAServiceClient:
                 )
                 resp.raise_for_status()
                 return resp.content
+            except httpx.HTTPStatusError as e:
+                # Le corps de réponse FastAPI contient le détail de l'échec TTS.
+                detail = e.response.text[:1000]
+                logger.error(
+                    "❌ [IA] synthesize_tts HTTP %s: %s",
+                    e.response.status_code,
+                    detail,
+                )
+                return None
+            except httpx.RequestError as e:
+                logger.error(
+                    "❌ [IA] Service TTS inaccessible (%s): %s",
+                    type(e).__name__,
+                    e,
+                )
+                return None
             except Exception as e:
-                logger.error(f"❌ [IA] synthesize_tts échoué: {e}")
+                logger.exception("❌ [IA] synthesize_tts erreur inattendue: %s", e)
                 return None
 
     # ============================================================
@@ -111,6 +133,9 @@ class IAServiceClient:
                         "code": code,
                         "scene_name": scene_name,
                         "quality": quality,
+                    },
+                    headers={
+                        "X-IA-Service-Token": settings.IA_SERVICE_INTERNAL_TOKEN,
                     },
                 )
                 resp.raise_for_status()

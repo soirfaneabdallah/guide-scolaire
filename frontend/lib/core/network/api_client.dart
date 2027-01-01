@@ -1,7 +1,7 @@
 // frontend/lib/core/network/api_client.dart
 
 import 'package:dio/dio.dart';
-import 'package:pretty_dio_logger/pretty_dio_logger.dart';
+
 import '../config/environment.dart';
 import '../../features/auth/providers/auth_provider.dart';
 
@@ -11,10 +11,9 @@ class ApiClient {
   }) : _authProvider = authProvider {
     _dio = Dio(
       BaseOptions(
-        // 🔥 CORRECTION ICI : Utiliser apiBase au lieu de baseUrl
-        baseUrl: EnvironmentConfig.apiBase,  // 👈 http://localhost:8000/api/v1
+        baseUrl: EnvironmentConfig.apiBase,
         connectTimeout: const Duration(seconds: 30),
-        receiveTimeout: const Duration(minutes: 5),  // 5 minutes
+        receiveTimeout: const Duration(minutes: 5),
         headers: {
           'Content-Type': 'application/json',
           'Accept': 'application/json',
@@ -29,31 +28,16 @@ class ApiClient {
           if (token != null && token.isNotEmpty) {
             options.headers['Authorization'] = 'Bearer $token';
           }
-          return handler.next(options);
+          handler.next(options);
         },
-        onError: (error, handler) async {
+        onError: (error, handler) {
           if (error.response?.statusCode == 401) {
             _authProvider.logout();
           }
-          return handler.next(error);
+          handler.next(error);
         },
       ),
     );
-
-    // Logs pour le développement
-    if (EnvironmentConfig.baseUrl.contains('localhost')) {
-      _dio.interceptors.add(
-        PrettyDioLogger(
-          requestHeader: true,
-          requestBody: true,
-          responseHeader: true,
-          responseBody: true,
-          error: true,
-          compact: false,
-          maxWidth: 90,
-        ),
-      );
-    }
   }
 
   late final Dio _dio;
@@ -61,7 +45,60 @@ class ApiClient {
 
   Dio get dio => _dio;
 
-  Future<Response> get(String path, {Map<String, dynamic>? queryParameters}) {
+  /// Construit une URL API à partir de la même base que les requêtes Dio.
+  Uri buildApiUri(
+    String path, {
+    Map<String, String>? queryParameters,
+  }) {
+    final base = _dio.options.baseUrl.replaceFirst(RegExp(r'/+$'), '');
+    final relativePath = path.startsWith('/') ? path.substring(1) : path;
+    final uri = Uri.parse('$base/$relativePath');
+
+    return uri.replace(
+      queryParameters: queryParameters == null || queryParameters.isEmpty
+          ? null
+          : queryParameters,
+    );
+  }
+
+  /// Résout une URL de fichier sur l'origine du serveur API.
+  /// Les anciennes URLs localhost sont adaptées à l'hôte courant.
+  Uri resolveServerUri(String value) {
+    final parsed = Uri.tryParse(value.trim());
+    if (parsed == null || value.trim().isEmpty) {
+      throw FormatException('URL de fichier invalide', value);
+    }
+
+    final apiUri = Uri.parse(_dio.options.baseUrl);
+    final origin = apiUri.replace(
+      path: '/',
+      query: null,
+      fragment: null,
+    );
+
+    if (parsed.hasScheme) {
+      final host = parsed.host.toLowerCase();
+      final isLocalHost = host == 'localhost' ||
+          host == '127.0.0.1' ||
+          host == '0.0.0.0';
+
+      if (isLocalHost) {
+        return origin.replace(
+          path: parsed.path,
+          query: parsed.hasQuery ? parsed.query : null,
+          fragment: parsed.hasFragment ? parsed.fragment : null,
+        );
+      }
+      return parsed;
+    }
+
+    return origin.resolveUri(parsed);
+  }
+
+  Future<Response> get(
+    String path, {
+    Map<String, dynamic>? queryParameters,
+  }) {
     return _dio.get(path, queryParameters: queryParameters);
   }
 

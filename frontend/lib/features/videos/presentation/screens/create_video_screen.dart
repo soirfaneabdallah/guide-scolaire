@@ -3,9 +3,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../../../core/constants/app_colors.dart';
 import '../../../../core/network/api_client.dart';
-import '../../../../core/routing/app_routes.dart';
 import '../providers/video_generation_provider.dart';
 import '../widgets/step1_topic_input.dart';
 import '../widgets/step2_analysis.dart';
@@ -13,13 +11,25 @@ import '../widgets/step3_questions.dart';
 import '../widgets/step4_generation.dart';
 
 class CreateVideoScreen extends StatelessWidget {
-  const CreateVideoScreen({super.key});
+  const CreateVideoScreen({
+    super.key,
+    required this.subjectId,
+    this.subjectName,
+    this.initialLevel = '4ème',
+  });
+
+  final int subjectId;
+  final String? subjectName;
+  final String initialLevel;
 
   @override
   Widget build(BuildContext context) {
     return ChangeNotifierProvider(
       create: (context) => VideoGenerationProvider(
         apiClient: context.read<ApiClient>(),
+        subjectId: subjectId,
+        subjectName: subjectName,
+        initialLevel: initialLevel,
       ),
       child: const _CreateVideoContent(),
     );

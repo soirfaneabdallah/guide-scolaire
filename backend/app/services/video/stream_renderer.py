@@ -149,7 +149,7 @@ class StreamRenderer:
 
     @staticmethod
     def _get_duration(path: str) -> float:
-        """Mesure la durée d'un média via ffprobe."""
+        """Mesure la durée via ffprobe, avec repli sur la sortie de FFmpeg."""
         ffprobe = FFMPEG_BIN.replace("ffmpeg", "ffprobe")
         if not os.path.exists(ffprobe):
             ffprobe = "ffprobe"
@@ -164,10 +164,41 @@ class StreamRenderer:
                 ],
                 capture_output=True, text=True, timeout=30,
             )
-            return float(result.stdout.strip())
+            if result.returncode == 0 and result.stdout.strip():
+                duration = float(result.stdout.strip())
+                if duration > 0:
+                    return duration
         except Exception as e:
-            logger.warning(f"⚠️ Impossible de mesurer la durée de {path}: {e}")
-            return 0.0
+            logger.debug("ffprobe indisponible pour %s : %s", path, e)
+
+        # Certaines distributions embarquées de FFmpeg ne fournissent pas
+        # ffprobe. La ligne Duration reste présente dans les diagnostics.
+        try:
+            result = subprocess.run(
+                [FFMPEG_BIN, "-i", path],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            diagnostic = result.stderr or result.stdout or ""
+            match = re.search(
+                r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)",
+                diagnostic,
+            )
+            if match:
+                hours, minutes, seconds = match.groups()
+                duration = (
+                    int(hours) * 3600
+                    + int(minutes) * 60
+                    + float(seconds)
+                )
+                if duration > 0:
+                    return duration
+        except Exception as e:
+            logger.warning("FFmpeg ne peut pas mesurer %s : %s", path, e)
+
+        logger.warning("⚠️ Impossible de mesurer la durée de %s", path)
+        return 0.0
 
     # ============================================================
     # CACHE : clé + nettoyage
@@ -211,6 +242,7 @@ class StreamRenderer:
         script_id: str,
         scenes: List[Dict],
         output_path: str,
+        language: str = "fr",
     ) -> bool:
         """
         Génère UN SEUL MP4 final avec :
@@ -227,6 +259,7 @@ class StreamRenderer:
         logger.info(f"🎬 [Render] Démarrage pour script {script_id}")
         logger.info(f"🎬 [Render] {len(scenes)} scènes à traiter")
 
+        Path(output_path).parent.mkdir(parents=True, exist_ok=True)
         temp_dir = tempfile.mkdtemp(prefix=f"render_{script_id}_")
         logger.info(f"📁 [Render] Dossier temporaire : {temp_dir}")
 
@@ -239,10 +272,14 @@ class StreamRenderer:
 
                 # TTS
                 narration = scene.get("narration", "")
-                audio_bytes = await self.ia.synthesize_tts(text=narration)
+                audio_bytes = await self.ia.synthesize_tts(
+                    text=narration,
+                    lang=language,
+                )
                 if not audio_bytes:
-                    logger.warning(f"⚠️ Scène {i+1}: TTS échoué, ignorée")
-                    continue
+                    raise RuntimeError(
+                        f"Échec de la synthèse vocale pour la scène {i + 1}."
+                    )
 
                 # Manim
                 manim_code = scene.get("manim_code", "")
@@ -252,8 +289,9 @@ class StreamRenderer:
                     scene_name=class_name,
                 )
                 if not video_bytes:
-                    logger.warning(f"⚠️ Scène {i+1}: Manim échoué, ignorée")
-                    continue
+                    raise RuntimeError(
+                        f"Échec du rendu Manim pour la scène {i + 1}."
+                    )
 
                 # Écrire les bytes
                 audio_path = os.path.join(temp_dir, f"audio_{i:03d}.mp3")
@@ -273,8 +311,13 @@ class StreamRenderer:
                         output_path=scene_final,
                     )
                 except Exception as e:
-                    logger.error(f"❌ Scène {i+1}: mux échoué ({e}), ignorée")
-                    continue
+                    logger.exception(
+                        "Échec de l'assemblage FFmpeg pour la scène %s",
+                        i + 1,
+                    )
+                    raise RuntimeError(
+                        f"Échec de l'assemblage de la scène {i + 1}: {e}"
+                    ) from e
 
                 scene_files.append(scene_final)
 

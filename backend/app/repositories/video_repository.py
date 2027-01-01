@@ -34,12 +34,19 @@ class VideoRepository:
         chapter: Optional[str] = None,
         page: int = 1,
         page_size: int = 20,
+        user_id: Optional[int] = None,
+        include_unvalidated: bool = False,
     ) -> Tuple[List[VideoScript], int]:
         """Récupère les vidéos d'une matière et d'un niveau"""
         query = self.db.query(VideoScript).filter(
             VideoScript.subject_id == subject_id,
             VideoScript.level == level,
         )
+        if not include_unvalidated:
+            visibility = VideoScript.is_validated.is_(True)
+            if user_id is not None:
+                visibility = or_(visibility, VideoScript.created_by == user_id)
+            query = query.filter(visibility)
         
         if chapter:
             query = query.filter(VideoScript.chapter == chapter)
@@ -88,13 +95,21 @@ class VideoRepository:
         subject_id: int,
         level: str,
         chapter: str,
+        user_id: Optional[int] = None,
+        include_unvalidated: bool = False,
     ) -> int:
-        """Compte les vidéos d'un chapitre"""
-        return self.db.query(VideoScript).filter(
+        """Compte uniquement les vidéos visibles par l'utilisateur."""
+        query = self.db.query(VideoScript).filter(
             VideoScript.subject_id == subject_id,
             VideoScript.level == level,
             VideoScript.chapter == chapter,
-        ).count()
+        )
+        if not include_unvalidated:
+            visibility = VideoScript.is_validated.is_(True)
+            if user_id is not None:
+                visibility = or_(visibility, VideoScript.created_by == user_id)
+            query = query.filter(visibility)
+        return query.count()
     
     def count_completed_in_chapter(
         self,
@@ -110,7 +125,7 @@ class VideoRepository:
             VideoScript.subject_id == subject_id,
             VideoScript.level == level,
             VideoScript.chapter == chapter,
-        ).count()
+        ).filter(or_(VideoScript.is_validated.is_(True), VideoScript.created_by == user_id)).count()
     
     # ============================================================
     # PROGRESSION

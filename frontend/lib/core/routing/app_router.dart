@@ -46,6 +46,7 @@ class AppRouter {
       case AppRoutes.register:
         return _fadeRoute(settings, (_) => const RegisterPage());
 
+      case AppRoutes.profile:
       case AppRoutes.profileEdit:
         return _slideRoute(settings, (_) => const ProfileEditScreen());
 
@@ -147,6 +148,15 @@ class AppRouter {
       // ✅ CRÉATION DE VIDÉO (AJOUT)
       // ============================================================
       case AppRoutes.createVideo:
+        final args = settings.arguments as Map<String, dynamic>?;
+        final subjectId = args?['subjectId'] as int?;
+        final subjectName = args?['subjectName'] as String?;
+        final initialLevel = args?['level'] as String? ?? '4ème';
+
+        if (subjectId == null || subjectId <= 0) {
+          return _errorRoute('Matière manquante pour créer la vidéo');
+        }
+
         return _slideRoute(
           settings,
           (context) {
@@ -163,7 +173,11 @@ class AppRouter {
                   ),
                 ),
               ],
-              child: const CreateVideoScreen(),
+              child: CreateVideoScreen(
+                subjectId: subjectId,
+                subjectName: subjectName,
+                initialLevel: initialLevel,
+              ),
             );
           },
         );

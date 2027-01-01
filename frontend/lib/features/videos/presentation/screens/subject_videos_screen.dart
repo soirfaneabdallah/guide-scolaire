@@ -657,8 +657,13 @@ class _SubjectVideosScreenState extends State<SubjectVideosScreen> {
                   ),
                 ),
                 onTap: () {
+                  // Fermer d'abord le menu mobile, puis ouvrir le sélecteur.
+                  // Enchaîner deux routes modales dans le même callback peut
+                  // faire disparaître le second bottom sheet immédiatement.
                   Navigator.pop(context);
-                  _showLevelPicker();
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted) _showLevelPicker();
+                  });
                 },
               ),
 
@@ -769,11 +774,20 @@ class _SubjectVideosScreenState extends State<SubjectVideosScreen> {
   }
 
   void _openVideo(dynamic video) {
-    Navigator.pushNamed(
-      context,
+    final scriptId = video.id?.toString().trim() ?? '';
+    if (scriptId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Cette vidéo ne possède pas d’identifiant valide.'),
+        ),
+      );
+      return;
+    }
+
+    Navigator.of(context, rootNavigator: true).pushNamed(
       AppRoutes.videoPlayer,
       arguments: {
-        'scriptId': video.id,
+        'scriptId': scriptId,
         'title': video.title,
         'subjectName': widget.subjectName,
         'description': video.description,

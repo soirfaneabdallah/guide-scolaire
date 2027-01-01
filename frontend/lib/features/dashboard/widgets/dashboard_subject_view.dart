@@ -3,9 +3,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../../../core/constants/app_colors.dart';
-import '../../../../core/network/api_client.dart';
-import '../../../../core/routing/app_routes.dart';
+import '../../../core/constants/app_colors.dart';
+import '../../../core/network/api_client.dart';
+import '../../../core/routing/app_routes.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../videos/data/repositories/video_repository.dart';
 import '../../videos/domain/entities/video_script.dart';
@@ -41,8 +41,21 @@ class _DashboardSubjectViewState extends State<DashboardSubjectView> {
     final authProvider = context.read<AuthProvider>();
     final apiClient = context.read<ApiClient>();
 
-    // ✅ Niveau de l'élève par défaut
-    _selectedLevel = authProvider.userLevel ?? '3ème';
+    // Le profil peut contenir un niveau général ("Collège" / "Lycée")
+    // alors que ce menu attend un niveau précis (6ème, 5ème, etc.).
+    const availableLevels = {
+      '6ème',
+      '5ème',
+      '4ème',
+      '3ème',
+      'Seconde',
+      'Première',
+      'Terminale',
+    };
+    final profileLevel = authProvider.userLevel?.trim();
+    _selectedLevel = profileLevel != null && availableLevels.contains(profileLevel)
+        ? profileLevel
+        : '3ème';
 
     _videoProvider = VideoProvider(
       videoRepository: VideoRepository(apiClient: apiClient),
@@ -544,12 +557,33 @@ class _DashboardSubjectViewState extends State<DashboardSubjectView> {
   // ============================================================
 
   void _openVideo(VideoScript video) {
-    Navigator.pushNamed(
-      context,
+    final scriptId = video.id.trim();
+    debugPrint(
+      '[DashboardSubjectView] Clic vidéo reçu: '
+      'title="${video.title}", scriptId="$scriptId"',
+    );
+    if (scriptId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Cette vidéo ne possède pas d’identifiant valide.'),
+        ),
+      );
+      return;
+    }
+
+    final subject = context.read<DashboardProvider>().selectedSubject;
+
+    // Utiliser le routeur central : il construit le lecteur et valide
+    // les arguments selon le contrat unique de AppRoutes.videoPlayer.
+    Navigator.of(context, rootNavigator: true).pushNamed(
       AppRoutes.videoPlayer,
-      arguments: {
-        'scriptId': video.id,
-        'video': video,
+      arguments: <String, dynamic>{
+        'scriptId': scriptId,
+        'title': video.title,
+        'subjectName': subject?.name,
+        'description': video.description,
+        'level': video.level,
+        'duration': video.estimatedDurationSeconds,
       },
     );
   }

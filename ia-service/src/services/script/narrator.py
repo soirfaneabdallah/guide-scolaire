@@ -24,6 +24,8 @@ class NarratorService:
         phase: str = "explication",
         level: str = "4ème",
         narration_hint: str = "",
+        duration: int = 60,
+        language: str = "fr",
     ) -> str:
         """Génère la narration détaillée pour une scène"""
         logger.info(f"✍️ [Narrator] Scène : {title} ({phase})")
@@ -34,20 +36,37 @@ class NarratorService:
             phase=phase,
             level=level,
             narration_hint=narration_hint,
+            duration=duration,
+            language=language,
         )
 
         response = await self.llm.generate(
             prompt=f"{system}\n\n{user}",
             temperature=0.7,
-            max_new_tokens=200,  # Plus de tokens pour narration détaillée
+            max_new_tokens=min(512, max(100, int(duration * 4.5))),
         )
 
-        narration = response.strip()
+        narration = (response or "").strip()
 
         if not narration or len(narration) < 50:
-            narration = (
-                f"Dans cette scène, nous allons voir {concept}. "
-                f"Prenons le temps de bien comprendre chaque étape."
+            language_code = language.strip().lower().split("-")[0]
+            fallbacks = {
+                "fr": (
+                    f"Dans cette scène, nous allons voir {concept}. "
+                    "Prenons le temps de bien comprendre chaque étape."
+                ),
+                "en": (
+                    f"In this scene, we will study {concept}. "
+                    "Let's take the time to understand each step."
+                ),
+                "ar": (
+                    f"في هذا المشهد، سنتناول {concept}. "
+                    "لنأخذ الوقت لفهم كل خطوة بوضوح."
+                ),
+            }
+            narration = fallbacks.get(
+                language_code,
+                fallbacks["fr"],
             )
 
         logger.info(f"✅ [Narrator] {len(narration)} caractères")

@@ -1,7 +1,9 @@
 # backend/app/services/email_service.py
 
 import logging
+from html import escape
 import smtplib
+import ssl
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from typing import Optional
@@ -15,7 +17,7 @@ class EmailService:
     """
     Service d'envoi d'emails.
 
-    ⚠️ En dev : les emails sont loggés au lieu d'être envoyés.
+    En développement, les emails ne sont pas envoyés si SMTP n'est pas configuré.
     En prod : configure SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD.
     """
 
@@ -49,12 +51,13 @@ class EmailService:
 
         subject = "Réinitialisation de ton mot de passe E-learningAI"
 
+        safe_user_name = escape(user_name)
         html_content = f"""
         <!DOCTYPE html>
         <html>
         <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
             <div style="max-width: 600px; margin: 0 auto; padding: 20px;">
-                <h1 style="color: #4F46E5;">Bonjour {user_name},</h1>
+                <h1 style="color: #4F46E5;">Bonjour {safe_user_name},</h1>
 
                 <p>Tu as demandé à réinitialiser ton mot de passe sur <strong>E-learningAI</strong>.</p>
 
@@ -86,14 +89,10 @@ class EmailService:
         </html>
         """
 
-        # En dev : juste logguer
+        # Never write reset links or tokens to application logs.
         if not self.enabled:
-            logger.info("=" * 60)
-            logger.info("📧 [Email DEV] Destinataire : %s", to_email)
-            logger.info("📧 [Email DEV] Sujet : %s", subject)
-            logger.info("📧 [Email DEV] URL reset : %s", reset_url)
-            logger.info("=" * 60)
-            return True
+            logger.warning("Password reset email not sent: SMTP is not configured.")
+            return False
 
         # En prod : envoyer
         try:
@@ -103,13 +102,13 @@ class EmailService:
             msg["To"] = to_email
             msg.attach(MIMEText(html_content, "html"))
 
-            with smtplib.SMTP(self.smtp_host, self.smtp_port) as server:
-                server.starttls()
+            with smtplib.SMTP(self.smtp_host, self.smtp_port, timeout=15) as server:
+                server.starttls(context=ssl.create_default_context())
                 server.login(self.smtp_user, self.smtp_password)
                 server.send_message(msg)
 
-            logger.info(f"✅ [Email] Envoyé à {to_email}")
+            logger.info("Password reset email sent.")
             return True
         except Exception as e:
-            logger.error(f"❌ [Email] Erreur envoi à {to_email}: {e}")
+            logger.error("Email delivery failed: %s", type(e).__name__)
             return False

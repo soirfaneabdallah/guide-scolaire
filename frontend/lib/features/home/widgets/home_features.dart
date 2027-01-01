@@ -1,136 +1,65 @@
-// frontend/lib/features/home/widgets/home_features.dart
-
 import 'package:flutter/material.dart';
 import '../../../core/constants/app_colors.dart';
 
 class HomeFeatures extends StatelessWidget {
   const HomeFeatures({super.key});
 
-  final List<Map<String, dynamic>> features = const [
-    {
-      'icon': Icons.chat_bubble_outline,
-      'title': 'Chat Intelligent',
-      'description': 'Pose tes questions et reçois des réponses claires, adaptées à ton niveau.',
-      'color': AppColors.primary,
-    },
-    {
-      'icon': Icons.book_outlined,
-      'title': 'Cours Complets',
-      'description': 'Tout le programme comorien, de la 6e à la Terminale, à portée de main.',
-      'color': AppColors.accentBlue,
-    },
-    {
-      'icon': Icons.edit_note_outlined,
-      'title': 'Cahier Numérique',
-      'description': 'Écris à la main comme sur une feuille, l\'IA te corrige en direct.',
-      'color': AppColors.secondary,
-    },
+  static const features = [
+    (Icons.chat_bubble_outline, 'Assistant intelligent', 'Pose tes questions et obtiens des explications adaptées à ton niveau.', AppColors.primary),
+    (Icons.menu_book_outlined, 'Cours structurés', 'Retrouve les notions essentielles du programme, de la 6e à la Terminale.', AppColors.accentBlue),
+    (Icons.edit_note_outlined, 'Cahier numérique', 'Travaille tes exercices et améliore ta compréhension avec des corrections.', AppColors.secondary),
   ];
 
   @override
   Widget build(BuildContext context) {
-    final isMobile = MediaQuery.of(context).size.width < 600;
-
+    final theme = Theme.of(context);
+    final mobile = MediaQuery.sizeOf(context).width < 600;
     return Container(
       width: double.infinity,
-      padding: EdgeInsets.symmetric(
-        horizontal: isMobile ? 16 : 40,
-        vertical: 60,
-      ),
-      color: AppColors.background,
-      child: Column(
-        children: [
-          const Text(
-            'Pourquoi choisir Guide Scolaire ?',
-            style: TextStyle(
-              fontSize: 28,
-              fontWeight: FontWeight.bold,
-              color: AppColors.textPrimary,
-            ),
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Un outil pensé pour les élèves comoriens, par des Comoriens',
-            style: TextStyle(
-              fontSize: 16,
-              color: AppColors.textSecondary,
-            ),
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 40),
-          if (isMobile)
-            Column(
-              children: features.map((f) => _FeatureCard(feature: f)).toList(),
-            )
-          else
-            Row(
-              children: features
-                  .map((f) => Expanded(child: _FeatureCard(feature: f)))
-                  .toList(),
-            ),
-        ],
-      ),
+      color: theme.colorScheme.surface,
+      padding: EdgeInsets.symmetric(horizontal: mobile ? 20 : 48, vertical: 64),
+      child: Column(children: [
+        Text('Tout pour progresser', textAlign: TextAlign.center,
+          style: theme.textTheme.headlineMedium?.copyWith(fontSize: mobile ? 26 : 32)),
+        const SizedBox(height: 10),
+        Text('Un environnement de travail conçu pour accompagner chaque élève.',
+          textAlign: TextAlign.center, style: theme.textTheme.bodyLarge),
+        const SizedBox(height: 36),
+        if (mobile)
+          Column(children: [for (final feature in features) _FeatureCard(feature: feature)])
+        else
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            for (final feature in features) Expanded(child: _FeatureCard(feature: feature)),
+          ]),
+      ]),
     );
   }
 }
 
 class _FeatureCard extends StatelessWidget {
   const _FeatureCard({required this.feature});
-
-  final Map<String, dynamic> feature;
+  final (IconData, String, String, Color) feature;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    final theme = Theme.of(context);
+    final accent = feature.$4;
+    return Card(
       margin: const EdgeInsets.all(8),
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.grey.withOpacity(0.08),
-            blurRadius: 16,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
           Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: (feature['color'] as Color).withOpacity(0.1),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(
-              feature['icon'] as IconData,
-              color: feature['color'] as Color,
-              size: 32,
-            ),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(color: accent.withValues(alpha: .10), borderRadius: BorderRadius.circular(14)),
+            child: Icon(feature.$1, color: accent, size: 30),
           ),
-          const SizedBox(height: 16),
-          Text(
-            feature['title'] as String,
-            style: const TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w600,
-              color: AppColors.textPrimary,
-            ),
-            textAlign: TextAlign.center,
-          ),
+          const SizedBox(height: 18),
+          Text(feature.$2, textAlign: TextAlign.center,
+            style: theme.textTheme.titleLarge?.copyWith(fontSize: 18)),
           const SizedBox(height: 8),
-          Text(
-            feature['description'] as String,
-            style: const TextStyle(
-              fontSize: 14,
-              color: AppColors.textSecondary,
-            ),
-            textAlign: TextAlign.center,
-          ),
-        ],
+          Text(feature.$3, textAlign: TextAlign.center, style: theme.textTheme.bodyMedium),
+        ]),
       ),
     );
   }

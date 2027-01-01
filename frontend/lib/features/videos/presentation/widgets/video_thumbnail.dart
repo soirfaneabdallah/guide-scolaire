@@ -1,7 +1,6 @@
 // frontend/lib/features/videos/presentation/widgets/video_thumbnail.dart
 
 import 'package:flutter/material.dart';
-import '../../../../core/constants/app_colors.dart';
 
 class VideoThumbnail extends StatelessWidget {
   const VideoThumbnail({
@@ -45,7 +44,7 @@ class VideoThumbnail extends StatelessWidget {
                   end: Alignment.bottomCenter,
                   colors: [
                     Colors.transparent,
-                    Colors.black.withOpacity(0.3),
+                    Colors.black.withValues(alpha: 0.3),
                   ],
                 ),
               ),
@@ -58,11 +57,11 @@ class VideoThumbnail extends StatelessWidget {
                   width: 40,
                   height: 40,
                   decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.9),
+                    color: Colors.white.withValues(alpha: 0.9),
                     shape: BoxShape.circle,
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withOpacity(0.15),
+                        color: Colors.black.withValues(alpha: 0.15),
                         blurRadius: 8,
                       ),
                     ],

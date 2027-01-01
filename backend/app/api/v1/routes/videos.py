@@ -14,15 +14,17 @@ from fastapi import (
 )
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
+from sqlalchemy import or_
 from typing import Optional, List
 from datetime import datetime
 import logging
 import asyncio
 import threading
 import traceback
+import uuid
 
 from ....core.database import get_db
-from ....core.paths import THUMBNAILS_DIR
+from ....core.paths import THUMBNAILS_DIR, VIDEO_STORAGE_DIR
 from ....core.dependencies import (
     get_current_active_user,
     get_current_user_from_query_or_header,
@@ -57,6 +59,18 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/videos", tags=["Videos"])
 
+# Coalesce concurrent first-play requests for legacy scripts that predate
+# background MP4 rendering. New jobs publish the MP4 before status=READY.
+_STREAM_RENDER_LOCKS: dict[str, asyncio.Lock] = {}
+
+
+def _require_video_access(db: Session, script_id: str, user: User) -> VideoScript:
+    video = db.query(VideoScript).filter(VideoScript.id == script_id).first()
+    is_admin = str(user.role or "").lower() == "admin"
+    if video is None or not (video.is_validated or video.created_by == user.id or is_admin):
+        raise HTTPException(status_code=404, detail="Vidéo non trouvée")
+    return video
+
 
 # ============================================================
 # WORKER 1 : GÉNÉRATION DE SCRIPT (6-10 min)
@@ -87,6 +101,7 @@ async def _process_video_job(job_id: str):
         return match.group(1) if match else fallback
 
     db = SessionLocal()
+    temporary_video_path = None
     try:
         # ------------------------------------------------------------
         # Récupération du job
@@ -116,13 +131,22 @@ async def _process_video_job(job_id: str):
         job.started_at = datetime.utcnow()
         db.commit()
 
-        requested_scenes = 4
+        requested_duration = int(job.estimated_duration_seconds or 180)
+        requested_scenes = max(1, min(15, (requested_duration + 59) // 60))
+        subject = (
+            db.query(Subject).filter(Subject.id == job.subject_id).first()
+            if job.subject_id is not None
+            else None
+        )
 
         ia = IAServiceClient()
         script_data = await ia.generate_script(
             prompt=job.prompt_context,
-            duration_seconds=job.estimated_duration_seconds or 180,
+            duration_seconds=requested_duration,
             n_scenes=requested_scenes,
+            subject=subject.name if subject else "Général",
+            level=job.level or "4ème",
+            language=job.language or "fr",
         )
 
         if not script_data or not script_data.get("scenes"):
@@ -205,9 +229,54 @@ async def _process_video_job(job_id: str):
         )
 
         # ------------------------------------------------------------
-        # ÉTAPE 4 : Finalisation du job
+        # ÉTAPE 4 : RENDU MP4 AVANT READY
         # ------------------------------------------------------------
-        logger.critical(f"🏁 [VideoWorker] ÉTAPE 4 : Finalisation...")
+        # Le lecteur ne doit plus déclencher la synthèse vocale, Manim et
+        # FFmpeg. Le fichier temporaire est publié atomiquement uniquement
+        # après validation du rendu complet.
+        job.script_id = video_script.id
+        job.status = JobStatusModel.RENDERING
+        job.progress = 70
+        db.commit()
+
+        rendered_filename = StreamRenderer.cache_key(
+            video_script.id,
+            enriched_scenes,
+        )
+        final_video_path = VIDEO_STORAGE_DIR / rendered_filename
+        temporary_video_path = VIDEO_STORAGE_DIR / (
+            f".{video_script.id}.{uuid.uuid4().hex}.part.mp4"
+        )
+
+        renderer = StreamRenderer()
+        render_success = await renderer.render_video_to_file(
+            script_id=video_script.id,
+            scenes=enriched_scenes,
+            output_path=str(temporary_video_path),
+            language=job.language or "fr",
+        )
+
+        if (
+            not render_success
+            or not temporary_video_path.exists()
+            or temporary_video_path.stat().st_size <= 0
+        ):
+            raise RuntimeError(
+                "Le rendu MP4 est incomplet ou n'a produit aucun fichier."
+            )
+
+        temporary_video_path.replace(final_video_path)
+        temporary_video_path = None
+
+        logger.critical(
+            f"✅ [VideoWorker] MP4 prêt : {final_video_path} "
+            f"({final_video_path.stat().st_size} octets)"
+        )
+
+        # ------------------------------------------------------------
+        # ÉTAPE 5 : FINALISATION DU JOB
+        # ------------------------------------------------------------
+        logger.critical(f"🏁 [VideoWorker] ÉTAPE 5 : Finalisation...")
 
         job.status = JobStatusModel.READY
         job.progress = 100
@@ -247,6 +316,17 @@ async def _process_video_job(job_id: str):
         )
 
     except Exception as e:
+        # Une erreur SQLAlchemy laisse la session en état failed jusqu'au
+        # rollback. Sans cela, le job peut rester bloqué sur SYNTHESIZING.
+        db.rollback()
+        if temporary_video_path is not None:
+            try:
+                temporary_video_path.unlink(missing_ok=True)
+            except OSError:
+                logger.warning(
+                    "Impossible de supprimer le MP4 temporaire %s",
+                    temporary_video_path,
+                )
         logger.critical(
             f"❌❌❌ [VideoWorker] ERREUR JOB {job_id} : "
             f"{type(e).__name__}: {e} ❌❌❌"
@@ -412,7 +492,7 @@ async def get_in_progress_videos(
         video = db.query(VideoScript).filter(
             VideoScript.id == prog.script_id
         ).first()
-        if video:
+        if video and (video.is_validated or video.created_by == current_user.id or str(current_user.role or "").lower() == "admin"):
             video_dict = video.to_dict()
             video_dict["user_progress"] = prog.to_dict()
             videos.append(VideoScriptResponse(**video_dict))
@@ -439,8 +519,12 @@ async def get_recommended_videos(
     """Récupère les vidéos recommandées."""
     level = current_user.level or "3ème"
 
+    visibility = or_(VideoScript.is_validated.is_(True), VideoScript.created_by == current_user.id)
+    if str(current_user.role or "").lower() == "admin":
+        visibility = True
     videos = db.query(VideoScript).filter(
         VideoScript.level == level,
+        visibility,
     ).order_by(
         VideoScript.rating_average.desc(),
         VideoScript.views_count.desc(),
@@ -466,7 +550,10 @@ async def get_popular_videos(
     db: Session = Depends(get_db),
 ):
     """Récupère les vidéos les plus populaires."""
-    videos = db.query(VideoScript).order_by(
+    visibility = or_(VideoScript.is_validated.is_(True), VideoScript.created_by == current_user.id)
+    if str(current_user.role or "").lower() == "admin":
+        visibility = True
+    videos = db.query(VideoScript).filter(visibility).order_by(
         VideoScript.views_count.desc(),
         VideoScript.rating_average.desc(),
     ).limit(limit).all()
@@ -570,15 +657,34 @@ async def generate_video(
             }
         )
 
-    # 2. Créer le job
-    duration = request.duration_seconds or 180
+    # 2. Vérifier la matière et intégrer les réponses de clarification au prompt.
+    subject = db.query(Subject).filter(Subject.id == request.subject_id).first()
+    if subject is None:
+        raise HTTPException(status_code=422, detail="Matière introuvable.")
 
+    duration = request.duration_seconds or 180
+    selected_level = request.level or current_user.level or "3ème"
+    prompt_context = request.prompt.strip()
+    if request.answers:
+        answer_lines = "\n".join(
+            f"- {question_id} : {answer}"
+            for question_id, answer in request.answers.items()
+            if answer.strip()
+        )
+        if answer_lines:
+            prompt_context += (
+                "\n\nPrécisions fournies par l'utilisateur :\n"
+                f"{answer_lines}"
+            )
+
+    # 3. Créer le job
     job = VideoJob(
         user_id=current_user.id,
-        prompt_context=request.prompt,
-        concept=getattr(request, 'concept', None),
-        subject_id=getattr(request, 'subject_id', None),
-        level=getattr(request, 'level', None),
+        prompt_context=prompt_context,
+        concept=None,
+        subject_id=request.subject_id,
+        level=selected_level,
+        language=request.language,
         status=JobStatusModel.PENDING,
         progress=0,
         estimated_duration_seconds=duration,
@@ -630,7 +736,10 @@ async def regenerate_thumbnail(
     if not script:
         raise HTTPException(404, detail="Script non trouvé")
 
-    logger.critical(f"🖼️ [API] Régénération miniature pour {script_id}")
+    if script.created_by != current_user.id and str(current_user.role or "").lower() != "admin":
+        raise HTTPException(status_code=403, detail="Action non autorisée")
+
+    logger.info("Thumbnail regeneration requested for script %s", script_id)
 
     # Lancer dans un thread séparé
     thumbnail_thread = threading.Thread(
@@ -652,7 +761,9 @@ async def regenerate_thumbnail(
 async def purge_video_cache(
     current_user: User = Depends(get_current_active_user),
 ):
-    """Purge tout le cache vidéo (debug)."""
+    """Purge tout le cache vidéo (administrateurs uniquement)."""
+    if str(current_user.role or "").lower() != "admin":
+        raise HTTPException(status_code=403, detail="Action réservée aux administrateurs.")
     removed = StreamRenderer.cleanup_cache(force=True)
     return {"purged": removed}
 
@@ -686,6 +797,7 @@ async def get_job_status(
         estimated_duration_seconds=job.estimated_duration_seconds,
         actual_duration_seconds=job.actual_duration_seconds,
         elapsed_seconds=job.elapsed_seconds or 0,
+        script_id=job.script_id,
         video_url=job.video_url,
         thumbnail_url=job.thumbnail_url,
         error_message=job.error_message,
@@ -746,6 +858,8 @@ async def get_videos_by_subject(
         chapter=chapter,
         page=page,
         page_size=page_size,
+        user_id=current_user.id,
+        include_unvalidated=str(current_user.role or "").lower() == "admin",
     )
 
     videos_with_progress = []
@@ -787,6 +901,8 @@ async def get_chapters_by_subject(
             subject_id=subject_id,
             level=effective_level,
             chapter=chapter.name,
+            user_id=current_user.id,
+            include_unvalidated=str(current_user.role or "").lower() == "admin",
         )
         completed_count = repo.count_completed_in_chapter(
             user_id=current_user.id,
@@ -814,33 +930,53 @@ async def stream_video(
     current_user: User = Depends(get_current_user_from_query_or_header),
     db: Session = Depends(get_db),
 ):
-    """Génère (si nécessaire) puis sert la vidéo."""
-    from ....services.video.stream_renderer import StreamRenderer, CACHE_DIR
+    """Sert le MP4 déjà préparé par le worker.
 
+    Les anciens scripts sans fichier restent compatibles : le premier appel
+    les rend une seule fois, sous verrou, puis publie le fichier atomiquement.
+    """
     video = db.query(VideoScript).filter(VideoScript.id == script_id).first()
     if not video:
         raise HTTPException(404, detail="Vidéo non trouvée")
 
+    _require_video_access(db, script_id, current_user)
     scenes = video.scenes or []
     if not scenes:
         raise HTTPException(422, detail="Pas de scènes")
 
-    StreamRenderer.cleanup_cache()
     cache_filename = StreamRenderer.cache_key(script_id, scenes)
-    cache_path = CACHE_DIR / cache_filename
+    video_path = VIDEO_STORAGE_DIR / cache_filename
 
-    if not (cache_path.exists() and cache_path.stat().st_size > 0):
-        renderer = StreamRenderer()
-        success = await renderer.render_video_to_file(
-            script_id=script_id,
-            scenes=scenes,
-            output_path=str(cache_path),
-        )
-        if not success or not cache_path.exists():
-            raise HTTPException(500, detail="Échec de génération")
+    if not video_path.exists() or video_path.stat().st_size <= 0:
+        lock = _STREAM_RENDER_LOCKS.setdefault(cache_filename, asyncio.Lock())
+        async with lock:
+            if not video_path.exists() or video_path.stat().st_size <= 0:
+                temporary_path = VIDEO_STORAGE_DIR / (
+                    f".{script_id}.{uuid.uuid4().hex}.part.mp4"
+                )
+                try:
+                    renderer = StreamRenderer()
+                    success = await renderer.render_video_to_file(
+                        script_id=script_id,
+                        scenes=scenes,
+                        output_path=str(temporary_path),
+                        language=video.language or "fr",
+                    )
+                    if (
+                        not success
+                        or not temporary_path.exists()
+                        or temporary_path.stat().st_size <= 0
+                    ):
+                        raise HTTPException(
+                            status_code=500,
+                            detail="Échec du rendu de la vidéo.",
+                        )
+                    temporary_path.replace(video_path)
+                finally:
+                    temporary_path.unlink(missing_ok=True)
 
     return FileResponse(
-        path=str(cache_path),
+        path=str(video_path),
         media_type="video/mp4",
         filename=f"{script_id}.mp4",
         headers={
@@ -868,6 +1004,7 @@ async def get_video_detail(
     if not video:
         raise HTTPException(status_code=404, detail="Vidéo non trouvée")
 
+    _require_video_access(db, script_id, current_user)
     repo.increment_views(script_id)
     progress = repo.get_user_progress(current_user.id, script_id)
     video_dict = video.to_dict()
@@ -890,6 +1027,7 @@ async def update_progress(
     db: Session = Depends(get_db),
 ):
     """Met à jour la progression."""
+    _require_video_access(db, script_id, current_user)
     repo = VideoRepository(db)
     progress = repo.update_progress(
         user_id=current_user.id,
@@ -913,6 +1051,7 @@ async def report_video(
     db: Session = Depends(get_db),
 ):
     """Signale une vidéo."""
+    _require_video_access(db, script_id, current_user)
     repo = VideoRepository(db)
     report = repo.create_report(
         user_id=current_user.id,
@@ -936,13 +1075,14 @@ async def get_video_suggestions(
     db: Session = Depends(get_db),
 ):
     """Retourne des suggestions."""
-    video = db.query(VideoScript).filter(VideoScript.id == script_id).first()
-    if not video:
-        raise HTTPException(404, detail="Vidéo non trouvée")
-
+    video = _require_video_access(db, script_id, current_user)
+    visibility = or_(VideoScript.is_validated.is_(True), VideoScript.created_by == current_user.id)
+    if str(current_user.role or "").lower() == "admin":
+        visibility = True
     candidates = db.query(VideoScript).filter(
         VideoScript.id != script_id,
         VideoScript.level == video.level,
+        visibility,
     ).all()
 
     viewed_ids = {

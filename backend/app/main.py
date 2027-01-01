@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from .core.config import settings
+from .core.security_middleware import SecurityHeadersAndRateLimitMiddleware
 from .core.database import SessionLocal, engine, Base
 from .api.v1.routes.auth import router as auth_router
 from .api.v1.routes.chat import router as chat_router
@@ -22,6 +23,30 @@ from .repositories.subject_repository import SubjectRepository
 from .models import *  # noqa: F401,F403
 
 logger = logging.getLogger(__name__)
+
+# Refuser les paramètres de démonstration en production.
+if settings.ENVIRONMENT.lower() == "production":
+    if settings.DEBUG:
+        raise RuntimeError("DEBUG doit être désactivé en production.")
+    if not settings.DATABASE_URL.lower().startswith(("postgresql://", "postgresql+psycopg2://")):
+        raise RuntimeError("Une base PostgreSQL est requise en production.")
+    if not settings.BASE_URL.lower().startswith("https://"):
+        raise RuntimeError("BASE_URL doit utiliser HTTPS en production.")
+    if len(settings.SECRET_KEY) < 32 or settings.SECRET_KEY == "DEV_ONLY_CHANGE_ME_WITH_A_RANDOM_SECRET":
+        raise RuntimeError("SECRET_KEY doit être une valeur aléatoire d'au moins 32 caractères en production.")
+    if len(settings.IA_SERVICE_INTERNAL_TOKEN) < 32:
+        raise RuntimeError("IA_SERVICE_INTERNAL_TOKEN doit contenir au moins 32 caractères en production.")
+    if "*" in settings.ALLOWED_ORIGINS:
+        raise RuntimeError("ALLOWED_ORIGINS ne doit pas contenir '*' en production.")
+    if settings.ALGORITHM != "HS256":
+        raise RuntimeError("Seul HS256 est autorisé pour les jetons JWT.")
+    if not settings.FRONTEND_URL.lower().startswith("https://"):
+        raise RuntimeError("FRONTEND_URL doit utiliser HTTPS en production.")
+    if not settings.SMTP_HOST or not settings.SMTP_USER or not settings.SMTP_PASSWORD:
+        raise RuntimeError("La configuration SMTP doit être complète en production.")
+    if any(not origin.lower().startswith("https://") for origin in settings.ALLOWED_ORIGINS):
+        raise RuntimeError("Toutes les origines CORS de production doivent utiliser HTTPS.")
+
 
 
 # ============================================================
@@ -114,9 +139,14 @@ app = FastAPI(
     title=settings.APP_NAME,
     version=settings.APP_VERSION,
     debug=settings.DEBUG,
+    docs_url=None if settings.ENVIRONMENT.lower() == "production" else "/docs",
+    redoc_url=None if settings.ENVIRONMENT.lower() == "production" else "/redoc",
+    openapi_url=None if settings.ENVIRONMENT.lower() == "production" else "/openapi.json",
     lifespan=lifespan,
 )
 
+
+app.add_middleware(SecurityHeadersAndRateLimitMiddleware)
 
 # ============================================================
 # CORS
@@ -126,8 +156,9 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.ALLOWED_ORIGINS,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept", "Range"],
+    max_age=600,
     expose_headers=["Content-Range", "Accept-Ranges", "Content-Length"],
 )
 

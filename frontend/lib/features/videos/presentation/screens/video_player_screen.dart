@@ -1,16 +1,18 @@
 // frontend/lib/features/videos/presentation/screens/video_player_screen.dart
 
+import 'dart:async';
+
 import 'package:chewie/chewie.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:video_player/video_player.dart';
 
-import '../..../../../../auth/providers/auth_provider.dart';
-import '../../../../../core/constants/app_colors.dart';
-import '../../../../../core/network/api_client.dart';
-import '../..../../../../auth/providers/auth_provider.dart';
+import '../../../auth/providers/auth_provider.dart';
+import '../../../../core/constants/app_colors.dart';
+import '../../../../core/network/api_client.dart';
 import '../../data/models/comment_model.dart';
 import '../../data/repositories/video_player_repository.dart';
+import '../../data/repositories/video_repository.dart';
 import '../providers/video_player_provider.dart';
 import '../widgets/video_comments_section.dart';
 import '../widgets/video_info_section.dart';
@@ -48,6 +50,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   bool _isLoadingPlayer = true;
   String? _playerError;
 
+  late VideoRepository _videoRepository;
+  late ApiClient _apiClient;
+  Timer? _progressSyncTimer;
+  double _resumePositionSeconds = 0;
+  double _watchedSeconds = 0;
+  double _lastObservedPositionSeconds = 0;
+  bool _progressSyncInFlight = false;
+  bool _progressCompleted = false;
+  bool _wasPlaying = false;
+
   // ============================================================
   // UI
   // ============================================================
@@ -82,9 +94,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   }
 
   void _initProvider() {
-    final apiClient = context.read<ApiClient>();
+    _apiClient = context.read<ApiClient>();
+    _videoRepository = VideoRepository(apiClient: _apiClient);
     _provider = VideoPlayerProvider(
-      repository: VideoPlayerRepository(apiClient: apiClient),
+      repository: VideoPlayerRepository(apiClient: _apiClient),
       scriptId: widget.scriptId,
     );
     _provider.onSceneRegenerated = _reloadPlayer;
@@ -93,6 +106,12 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
 
   @override
   void dispose() {
+    _progressSyncTimer?.cancel();
+    final controller = _videoController;
+    if (controller != null) {
+      controller.removeListener(_handleVideoProgress);
+      unawaited(_saveVideoProgress());
+    }
     _commentController.dispose();
     _videoController?.dispose();
     _chewieController?.dispose();
@@ -106,22 +125,52 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
 
   Future<void> _initializePlayer() async {
     try {
+      // Charger la position enregistrée. Une erreur de métadonnées ne doit
+      // jamais empêcher la lecture du MP4.
+      try {
+        final savedVideo = await _videoRepository.getVideoById(widget.scriptId);
+        final savedProgress = savedVideo.userProgress;
+        _resumePositionSeconds =
+            savedProgress?.lastPositionSeconds ?? 0;
+        _watchedSeconds = savedProgress?.watchedSeconds ?? 0;
+      } catch (e) {
+        debugPrint('[VideoPlayer] Progression indisponible : $e');
+      }
+
       final token = context.read<AuthProvider>().token;
       if (token == null || token.isEmpty) {
         throw Exception('Token manquant. Veuillez vous reconnecter.');
       }
 
-      final baseUrl = 'http://localhost:8000';
-      final streamUrl =
-          '$baseUrl/api/v1/videos/${widget.scriptId}/stream?token=$token';
-
-      _videoController = VideoPlayerController.networkUrl(
-        Uri.parse(streamUrl),
-        httpHeaders: {'Authorization': 'Bearer $token'},
+      // Utiliser la même URL de base que les autres appels API.
+      // La query string transmet le token car le lecteur Web ne garantit
+      // pas l'envoi des en-têtes Authorization personnalisés.
+      final streamUri = _apiClient.buildApiUri(
+        'videos/${Uri.encodeComponent(widget.scriptId)}/stream',
+        queryParameters: {'token': token},
       );
+
+      _videoController = VideoPlayerController.networkUrl(streamUri);
 
       await _videoController!.initialize();
       if (!mounted) return;
+
+      final durationSeconds =
+          _videoController!.value.duration.inMilliseconds / 1000;
+      if (_resumePositionSeconds > 0 &&
+          _resumePositionSeconds < durationSeconds - 1) {
+        await _videoController!.seekTo(
+          Duration(milliseconds: (_resumePositionSeconds * 1000).round()),
+        );
+      }
+
+      _lastObservedPositionSeconds = _resumePositionSeconds;
+      _videoController!.addListener(_handleVideoProgress);
+      _progressSyncTimer?.cancel();
+      _progressSyncTimer = Timer.periodic(
+        const Duration(seconds: 15),
+        (_) => _saveVideoProgress(),
+      );
 
       _chewieController = ChewieController(
         videoPlayerController: _videoController!,
@@ -159,14 +208,78 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   }
 
   Future<void> _reloadPlayer() async {
+    _progressSyncTimer?.cancel();
+    final oldController = _videoController;
+    if (oldController != null) {
+      oldController.removeListener(_handleVideoProgress);
+      await _saveVideoProgress();
+    }
     _chewieController?.dispose();
     _videoController?.dispose();
     _chewieController = null;
     _videoController = null;
+    _resumePositionSeconds = 0;
+    _lastObservedPositionSeconds = 0;
+    _progressCompleted = false;
+    _wasPlaying = false;
 
     if (mounted) setState(() => _isLoadingPlayer = true);
 
     await _initializePlayer();
+  }
+
+  /// Accumule uniquement le temps réellement regardé. Les sauts de position
+  /// liés à un seek ne sont pas comptabilisés comme du temps visionné.
+  void _handleVideoProgress() {
+    final controller = _videoController;
+    if (controller == null || !controller.value.isInitialized) return;
+
+    final value = controller.value;
+    final positionSeconds = value.position.inMilliseconds / 1000;
+    final delta = positionSeconds - _lastObservedPositionSeconds;
+
+    if (value.isPlaying && delta > 0 && delta <= 1.5) {
+      _watchedSeconds += delta;
+    }
+
+    _lastObservedPositionSeconds = positionSeconds;
+
+    if (value.isCompleted && !_progressCompleted) {
+      _progressCompleted = true;
+      unawaited(_saveVideoProgress(completed: true));
+    } else if (_wasPlaying && !value.isPlaying) {
+      unawaited(_saveVideoProgress());
+    }
+
+    _wasPlaying = value.isPlaying;
+  }
+
+  Future<void> _saveVideoProgress({bool? completed}) async {
+    final controller = _videoController;
+    if (controller == null || !controller.value.isInitialized) return;
+    if (_progressSyncInFlight) return;
+
+    final positionSeconds =
+        controller.value.position.inMilliseconds / 1000;
+    final durationSeconds =
+        controller.value.duration.inMilliseconds / 1000;
+    final isCompleted = completed ??
+        controller.value.isCompleted ||
+        (durationSeconds > 0 && positionSeconds >= durationSeconds - 1);
+
+    _progressSyncInFlight = true;
+    try {
+      await _videoRepository.updateProgress(
+        scriptId: widget.scriptId,
+        lastPosition: positionSeconds,
+        watchedSeconds: _watchedSeconds,
+        completed: isCompleted,
+      );
+    } catch (e) {
+      debugPrint('[VideoPlayer] Enregistrement progression impossible : $e');
+    } finally {
+      _progressSyncInFlight = false;
+    }
   }
 
   // ============================================================

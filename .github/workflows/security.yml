@@ -1,0 +1,48 @@
+name: Security checks
+
+on:
+  pull_request:
+  push:
+    branches: [main, 'fix/security-stability-2026-12']
+  schedule:
+    - cron: '23 4 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  python-security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependency auditor
+        run: python -m pip install --upgrade pip pip-audit
+      - name: Audit pinned backend dependencies
+        run: pip-audit -r backend/requirements.txt
+      - name: Compile backend and IA service source
+        if: always()
+        run: python -m compileall -q backend/app ia-service/src
+      - name: Run backend routing unit tests
+        env:
+          PYTHONPATH: backend
+        run: python -m unittest discover -s backend/tests/unit -v
+
+  flutter-analysis:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Resolve Flutter dependencies
+        working-directory: frontend
+        run: flutter pub get
+      - name: Analyze Flutter source
+        working-directory: frontend
+        run: flutter analyze --no-fatal-warnings --no-fatal-infos
+      - name: Run focused chat provider tests
+        working-directory: frontend
+        run: flutter test test/features/chat/presentation/providers/chat_provider_test.dart

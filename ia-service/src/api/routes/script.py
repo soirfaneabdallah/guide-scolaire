@@ -74,7 +74,7 @@ async def generate_script(request: ScriptRequest):
             subject=request.subject or "Général",
             level=request.level,
             language=request.language,
-            target_duration=720,  # 12 minutes
+            target_duration=request.target_duration,
         )
 
         if not plan.get("scenes"):
@@ -84,39 +84,50 @@ async def generate_script(request: ScriptRequest):
                 error="Aucune scène générée",
             )
 
-        # 2. Narrator + Coder pour chaque scène
+        # 2. Limiter le nombre de scènes et répartir la durée demandée.
+        max_scene_count = max(1, request.target_duration // 15)
+        scene_count = min(request.n_scenes, max_scene_count)
+        planned_scenes = plan["scenes"][:scene_count]
+        if not planned_scenes:
+            return ScriptResponse(
+                success=False,
+                title=plan.get("title", request.prompt[:80]),
+                error="Le plan ne contient aucune scène exploitable",
+            )
+
+        base_duration, extra_seconds = divmod(
+            request.target_duration,
+            len(planned_scenes),
+        )
+
+        # 3. Narrator + Coder pour chaque scène.
         narrator = NarratorService()
         coder = CoderService()
 
         scenes = []
         total_duration = 0
 
-        for scene_data in plan["scenes"]:
+        for scene_index, scene_data in enumerate(planned_scenes):
             phase = scene_data.get("phase", "explication")
 
-            # Narration détaillée (100-200 mots)
+            # Distribuer la durée cible sur les scènes, sans créer de
+            # scène inférieure à 15 secondes (la requête est bornée à 30 s).
+            scene_duration = base_duration + (
+                1 if scene_index < extra_seconds else 0
+            )
+
+            # Narration détaillée à la durée réelle de la scène.
             narration = await narrator.narrate(
                 concept=scene_data.get("concept", request.prompt),
                 title=scene_data.get("title", ""),
                 phase=phase,
                 level=request.level,
                 narration_hint=scene_data.get("narration_hint", ""),
+                duration=scene_duration,
+                language=request.language,
             )
 
-            # Code Manim détaillé (45-90s)
-            scene_duration = 60
-            if phase == "introduction":
-                scene_duration = 60
-            elif phase == "definition":
-                scene_duration = 75
-            elif phase == "explication":
-                scene_duration = 90
-            elif phase == "exemple":
-                scene_duration = 75
-            elif phase == "exercice":
-                scene_duration = 90
-            else:
-                scene_duration = 60
+            # Code Manim adapté à la durée calculée.
 
             manim_code = await coder.code(
                 concept=scene_data.get("concept", request.prompt),

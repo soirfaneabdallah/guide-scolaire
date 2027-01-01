@@ -16,8 +16,6 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  bool _isLoading = false;
-
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -83,7 +81,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.03),
+            color: Colors.black.withValues(alpha: 0.03),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
@@ -163,7 +161,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.03),
+            color: Colors.black.withValues(alpha: 0.03),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
@@ -199,7 +197,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 // Notifier le changement de thème
               }
             },
-            activeColor: AppColors.primary,
+            activeThumbColor: AppColors.primary,
             secondary: Icon(
               settings.darkMode ? Icons.dark_mode : Icons.light_mode,
               color: settings.darkMode ? Colors.amber : Colors.orange,
@@ -232,7 +230,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.03),
+            color: Colors.black.withValues(alpha: 0.03),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
@@ -265,7 +263,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             onChanged: (value) async {
               await settings.toggleNotifications(value);
             },
-            activeColor: AppColors.primary,
+            activeThumbColor: AppColors.primary,
             secondary: Icon(
               settings.notifications
                   ? Icons.notifications_active
@@ -286,7 +284,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             onChanged: (value) async {
               await settings.toggleSoundEffects(value);
             },
-            activeColor: AppColors.primary,
+            activeThumbColor: AppColors.primary,
             secondary: Icon(
               settings.soundEffects ? Icons.volume_up : Icons.volume_off,
               color: settings.soundEffects
@@ -310,7 +308,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.03),
+            color: Colors.black.withValues(alpha: 0.03),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
@@ -343,7 +341,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             onChanged: (value) async {
               await settings.toggleAutoSave(value);
             },
-            activeColor: AppColors.primary,
+            activeThumbColor: AppColors.primary,
             secondary: Icon(
               settings.autoSave ? Icons.save : Icons.save_outlined,
               color: settings.autoSave
@@ -367,7 +365,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.03),
+            color: Colors.black.withValues(alpha: 0.03),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
@@ -451,7 +449,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.03),
+            color: Colors.black.withValues(alpha: 0.03),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
@@ -747,7 +745,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               width: 40,
               height: 40,
               decoration: BoxDecoration(
-                color: AppColors.error.withOpacity(0.1),
+                color: AppColors.error.withValues(alpha: 0.1),
                 shape: BoxShape.circle,
               ),
               child: const Center(

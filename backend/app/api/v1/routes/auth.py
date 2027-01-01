@@ -1,12 +1,8 @@
 # backend/app/api/v1/routes/auth.py
 
 from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File
-from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 import os
-import shutil
-from datetime import datetime
-from typing import Optional
 from ....core.database import get_db
 from ....core.dependencies import get_current_active_user
 from ....services.auth_service import AuthService
@@ -19,13 +15,14 @@ from ..schemas.auth_schemas import (
     RefreshTokenRequest,
     UserResponse,
     UserUpdateRequest,
+    PasswordChangeRequest,
 )
 
 from ....models.password_reset_token import PasswordResetToken
 from ....services.email_service import EmailService
 from pydantic import BaseModel, EmailStr, Field
 from datetime import datetime
-import re
+import hashlib
 import logging
 
 logging.basicConfig(level=logging.INFO)
@@ -45,15 +42,15 @@ def login(
 ):
     """Authentification utilisateur"""
     auth_service = AuthService(db)
-    logger.info(f"Attempting login for user: {request.email}")
+    logger.info("Login attempt")
     try:
         result = auth_service.login(request.email, request.password)
         return result
     except ValueError as e:
-        logger.warning(f"Login failed for user: {request.email}. Error: {str(e)}")
+        logger.warning("Login rejected")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=str(e)
+            detail="Email ou mot de passe incorrect"
         )
 
 @router.post("/register", response_model=RegisterResponse, status_code=status.HTTP_201_CREATED)
@@ -142,93 +139,79 @@ async def update_avatar(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
-    """
-    Met à jour la photo de profil de l'utilisateur
-    
-    - Accepte les formats: jpg, jpeg, png, gif, webp
-    - Taille max: 5MB
-    - L'image est redimensionnée automatiquement
-    """
-    # ✅ Vérifier le type de fichier
-    allowed_extensions = ['jpg', 'jpeg', 'png', 'gif', 'webp']
-    file_extension = file.filename.split('.')[-1].lower()
-    
-    if file_extension not in allowed_extensions:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Format non supporté. Utilisez: {', '.join(allowed_extensions)}"
-        )
-    
-    # ✅ Vérifier la taille du fichier (max 5MB)
-    file.file.seek(0, 2)
-    file_size = file.file.tell()
-    file.file.seek(0)
-    
-    if file_size > 5 * 1024 * 1024:  # 5MB
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="L'image ne doit pas dépasser 5MB"
-        )
-    
-    # ✅ Créer le dossier d'avatars
-    avatar_dir = "uploads/avatars"
+    """Enregistre un avatar après contrôle de taille et de signature binaire."""
+    import uuid
+
+    data = await file.read(5 * 1024 * 1024 + 1)
+    await file.close()
+    if not data:
+        raise HTTPException(status_code=400, detail="Fichier vide.")
+    if len(data) > 5 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="L'image ne doit pas dépasser 5 Mo.")
+
+    if data.startswith(bytes([255, 216, 255])):
+        extension = ".jpg"
+    elif data.startswith(bytes([137, 80, 78, 71, 13, 10, 26, 10])):
+        extension = ".png"
+    elif data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+        extension = ".webp"
+    else:
+        raise HTTPException(status_code=400, detail="Format d'image non autorisé.")
+
+    avatar_dir = os.path.realpath(os.path.join("uploads", "avatars"))
     os.makedirs(avatar_dir, exist_ok=True)
-    
-    # ✅ Générer un nom unique
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    filename = f"avatar_{current_user.id}_{timestamp}.{file_extension}"
+    filename = uuid.uuid4().hex + extension
     filepath = os.path.join(avatar_dir, filename)
-    
-    # ✅ Sauvegarder le fichier
     try:
-        with open(filepath, "wb") as buffer:
-            shutil.copyfileobj(file.file, buffer)
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Erreur lors de la sauvegarde: {str(e)}"
-        )
-    
-    # ✅ Supprimer l'ancien avatar s'il existe
-    if current_user.avatar_url:
-        old_avatar_path = current_user.avatar_url.lstrip('/')
-        if os.path.exists(old_avatar_path):
+        with open(filepath, "xb") as destination:
+            destination.write(data)
+    except OSError:
+        raise HTTPException(status_code=500, detail="Impossible d'enregistrer l'avatar.")
+
+    old_url = current_user.avatar_url or ""
+    current_user.avatar_url = "/uploads/avatars/" + filename
+    try:
+        db.commit()
+        db.refresh(current_user)
+    except Exception:
+        db.rollback()
+        try:
+            os.remove(filepath)
+        except OSError:
+            pass
+        raise HTTPException(status_code=500, detail="Impossible de mettre à jour le profil.")
+
+    if old_url.startswith("/uploads/avatars/"):
+        old_name = os.path.basename(old_url)
+        old_path = os.path.realpath(os.path.join(avatar_dir, old_name))
+        if os.path.dirname(old_path) == avatar_dir and old_path != filepath:
             try:
-                os.remove(old_avatar_path)
-            except Exception:
-                pass  # Ignorer les erreurs de suppression
-    
-    # ✅ Mettre à jour l'utilisateur
-    avatar_url = f"/uploads/avatars/{filename}"
-    current_user.avatar_url = avatar_url
-    db.commit()
-    db.refresh(current_user)
-    
-    return {
-        "avatar_url": avatar_url,
-        "message": "Photo de profil mise à jour avec succès"
-    }
+                os.remove(old_path)
+            except OSError:
+                pass
+
+    return {"avatar_url": current_user.avatar_url, "message": "Photo de profil mise à jour avec succès"}
+
 
 @router.delete("/me/avatar", status_code=status.HTTP_204_NO_CONTENT)
 def delete_avatar(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
-    """Supprime la photo de profil de l'utilisateur"""
-    if current_user.avatar_url:
-        # ✅ Supprimer le fichier
-        avatar_path = current_user.avatar_url.lstrip('/')
-        if os.path.exists(avatar_path):
+    """Supprime uniquement un avatar situé dans le dossier prévu à cet effet."""
+    avatar_url = current_user.avatar_url or ""
+    if avatar_url.startswith("/uploads/avatars/"):
+        avatar_dir = os.path.realpath(os.path.join("uploads", "avatars"))
+        avatar_path = os.path.realpath(os.path.join(avatar_dir, os.path.basename(avatar_url)))
+        if os.path.dirname(avatar_path) == avatar_dir:
             try:
                 os.remove(avatar_path)
-            except Exception:
-                pass  # Ignorer les erreurs de suppression
-        
-        # ✅ Supprimer l'URL de la base de données
-        current_user.avatar_url = None
-        db.commit()
-        db.refresh(current_user)
-    
+            except FileNotFoundError:
+                pass
+            except OSError:
+                logger.warning("Unable to remove avatar file")
+    current_user.avatar_url = None
+    db.commit()
     return None
 
 # ============================================================
@@ -237,32 +220,20 @@ def delete_avatar(
 
 @router.put("/me/password", status_code=status.HTTP_204_NO_CONTENT)
 def change_password(
-    current_password: str,
-    new_password: str,
+    request: PasswordChangeRequest,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
-    """Change le mot de passe de l'utilisateur"""
+    """Change le mot de passe avec un corps JSON, jamais dans l'URL."""
     from ....core.security import verify_password, get_password_hash
-    
-    # ✅ Vérifier l'ancien mot de passe
-    if not verify_password(current_password, current_user.password_hash):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Mot de passe actuel incorrect"
-        )
-    
-    # ✅ Vérifier la complexité du nouveau mot de passe
-    if len(new_password) < 8:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Le mot de passe doit contenir au moins 8 caractères"
-        )
-    
-    # ✅ Mettre à jour le mot de passe
-    current_user.password_hash = get_password_hash(new_password)
+    if not verify_password(request.current_password, current_user.password_hash):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Mot de passe actuel incorrect")
+    current_user.password_hash = get_password_hash(request.new_password)
+    db.query(PasswordResetToken).filter(
+        PasswordResetToken.user_id == current_user.id,
+        PasswordResetToken.used.is_(False),
+    ).update({"used": True, "used_at": datetime.utcnow()}, synchronize_session=False)
     db.commit()
-    
     return None
 
 class ForgotPasswordRequest(BaseModel):
@@ -270,8 +241,8 @@ class ForgotPasswordRequest(BaseModel):
 
 
 class ResetPasswordRequest(BaseModel):
-    token: str
-    new_password: str = Field(..., min_length=6)
+    token: str = Field(..., min_length=32, max_length=256)
+    new_password: str = Field(..., min_length=8, max_length=72)
 
 
 # ============================================================
@@ -289,13 +260,13 @@ async def forgot_password(
     ⚠️ Pour des raisons de sécurité, on renvoie TOUJOURS un succès
     (même si l'email n'existe pas) pour éviter l'énumération de comptes.
     """
-    logger.info(f"🔐 [Auth] Demande reset pour {request.email}")
+    logger.info("Password reset requested")
 
     # 1. Chercher l'utilisateur
     user = db.query(User).filter(User.email == request.email.lower()).first()
 
     if not user:
-        logger.warning(f"⚠️ [Auth] Email inconnu : {request.email}")
+        logger.info("Password reset request did not match an account")
         # ⚠️ On renvoie quand même un succès
         return {
             "message": "Si un compte existe avec cet email, un lien de "
@@ -310,9 +281,10 @@ async def forgot_password(
     ).update({"used": True, "used_at": datetime.utcnow()})
 
     # 3. Créer un nouveau token
+    raw_token = PasswordResetToken.generate_token()
     token = PasswordResetToken(
         user_id=user.id,
-        token=PasswordResetToken.generate_token(),
+        token=hashlib.sha256(raw_token.encode("utf-8")).hexdigest(),
         expires_at=PasswordResetToken.default_expiry(),
     )
     db.add(token)
@@ -325,10 +297,10 @@ async def forgot_password(
     email_service.send_password_reset_email(
         to_email=user.email,
         user_name=user_name,
-        reset_token=token.token,
+        reset_token=raw_token,
     )
 
-    logger.info(f"✅ [Auth] Token créé pour {user.email}")
+    logger.info("Password reset email processing completed")
 
     return {
         "message": "Si un compte existe avec cet email, un lien de "
@@ -344,8 +316,9 @@ async def forgot_password(
 @router.get("/verify-reset-token/{token}")
 async def verify_reset_token(token: str, db: Session = Depends(get_db)):
     """Vérifie si un token de réinitialisation est valide."""
+    token_digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
     reset_token = db.query(PasswordResetToken).filter(
-        PasswordResetToken.token == token,
+        PasswordResetToken.token == token_digest,
     ).first()
 
     if not reset_token:
@@ -377,11 +350,12 @@ async def reset_password(
     db: Session = Depends(get_db),
 ):
     """Réinitialise le mot de passe avec un token valide."""
-    logger.info("🔐 [Auth] Reset password avec token")
+    logger.info("Password reset submitted")
 
     # 1. Vérifier le token
+    token_digest = hashlib.sha256(request.token.encode("utf-8")).hexdigest()
     reset_token = db.query(PasswordResetToken).filter(
-        PasswordResetToken.token == request.token,
+        PasswordResetToken.token == token_digest,
     ).first()
 
     if not reset_token:
@@ -398,21 +372,29 @@ async def reset_password(
         raise HTTPException(404, detail="Utilisateur introuvable")
 
     # 3. Valider le nouveau mot de passe
-    if len(request.new_password) < 6:
-        raise HTTPException(400, detail="Mot de passe trop court (min 6)")
+    from ....core.security import get_password_hash
 
     # 4. Mettre à jour le mot de passe
-    user.password_hash = hash_password(request.new_password)   # ← adapter selon ton hashage
+    user.password_hash = get_password_hash(request.new_password)
     db.add(user)
 
     # 5. Marquer le token comme utilisé
-    reset_token.used = True
-    reset_token.used_at = datetime.utcnow()
-    db.add(reset_token)
-
+    changed = db.query(PasswordResetToken).filter(
+        PasswordResetToken.id == reset_token.id,
+        PasswordResetToken.used.is_(False),
+        PasswordResetToken.expires_at > datetime.utcnow(),
+    ).update({"used": True, "used_at": datetime.utcnow()}, synchronize_session=False)
+    if changed != 1:
+        db.rollback()
+        raise HTTPException(status_code=400, detail="Ce lien est invalide ou a expiré.")
+    db.query(PasswordResetToken).filter(
+        PasswordResetToken.user_id == user.id,
+        PasswordResetToken.id != reset_token.id,
+        PasswordResetToken.used.is_(False),
+    ).update({"used": True, "used_at": datetime.utcnow()}, synchronize_session=False)
     db.commit()
 
-    logger.info(f"✅ [Auth] Mot de passe réinitialisé pour {user.email}")
+    logger.info("Password reset completed")
 
     return {
         "message": "Ton mot de passe a été réinitialisé. "

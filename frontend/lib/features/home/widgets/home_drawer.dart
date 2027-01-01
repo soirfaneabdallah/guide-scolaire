@@ -65,7 +65,7 @@ class HomeDrawer extends StatelessWidget {
                         borderRadius: BorderRadius.circular(12),
                       ),
                       selected: isSelected,
-                      selectedTileColor: AppColors.primary.withOpacity(0.08),
+                      selectedTileColor: AppColors.primary.withValues(alpha: 0.08),
                     );
                   }).toList(),
 

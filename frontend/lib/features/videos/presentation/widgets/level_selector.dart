@@ -82,7 +82,7 @@ class LevelSelector extends StatelessWidget {
                 : (isDark ? Colors.transparent : Colors.transparent),
             borderRadius: BorderRadius.circular(10),
             border: isUserLevel && !isSelected
-                ? Border.all(color: AppColors.primary.withOpacity(0.4))
+                ? Border.all(color: AppColors.primary.withValues(alpha: 0.4))
                 : null,
           ),
           child: Row(

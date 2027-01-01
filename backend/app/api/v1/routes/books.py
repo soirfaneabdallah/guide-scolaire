@@ -4,11 +4,12 @@ from fastapi import APIRouter, Depends, HTTPException, status, Query, File, Uplo
 from sqlalchemy.orm import Session
 from typing import Optional, List
 import os
-import shutil
-from datetime import datetime
+import uuid
 from ....core.database import get_db
 from ....core.dependencies import get_current_active_user, get_current_active_user_optional
 from ....models.user import User
+from ....models.book import Book
+from ....models.book_comment import BookComment
 from ....repositories.book_repository import BookRepository
 from ..schemas.book_schemas import (
     BookCreate,
@@ -24,6 +25,12 @@ from ..schemas.book_schemas import (
 
 router = APIRouter(prefix="/books", tags=["Bibliothèque"])
 
+def _require_book_access(db: Session, book_id: int, current_user: Optional[User]) -> Book:
+    book = db.query(Book).filter(Book.id == book_id).first()
+    if book is None or (not book.is_public and (current_user is None or current_user.id != book.user_id)):
+        raise HTTPException(status_code=404, detail="Livre non trouvé")
+    return book
+
 # ============================================================
 #  UPLOAD DE FICHIERS
 # ============================================================
@@ -34,21 +41,41 @@ async def upload_file(
     type: str = Form(...),
     current_user: User = Depends(get_current_active_user),
 ):
-    """Upload un fichier (PDF ou image)"""
-    # Créer le dossier
+    """Upload sécurisé d’un PDF ou d’une image de couverture."""
+    if type == "cover":
+        type = "image"
+    if type not in {"pdf", "image"}:
+        raise HTTPException(status_code=400, detail="Type de fichier invalide.")
+
+    max_size = 20 * 1024 * 1024 if type == "pdf" else 5 * 1024 * 1024
+    data = await file.read(max_size + 1)
+    await file.close()
+    if not data:
+        raise HTTPException(status_code=400, detail="Fichier vide.")
+    if len(data) > max_size:
+        raise HTTPException(status_code=413, detail="Fichier trop volumineux.")
+
+    if type == "pdf":
+        valid = data.startswith(b"%PDF-")
+        extension = ".pdf"
+    else:
+        valid = (data.startswith(bytes([255, 216, 255])) or
+                 data.startswith(bytes([137, 80, 78, 71, 13, 10, 26, 10])) or
+                 (data.startswith(b"RIFF") and data[8:12] == b"WEBP"))
+        extension = (".jpg" if data.startswith(bytes([255, 216, 255])) else
+                     ".png" if data.startswith(bytes([137, 80, 78, 71])) else ".webp")
+    if not valid:
+        raise HTTPException(status_code=400, detail="Le contenu du fichier ne correspond pas au format autorisé.")
+
     folder = "pdfs" if type == "pdf" else "covers"
-    os.makedirs(f"uploads/{folder}", exist_ok=True)
-    
-    # Générer un nom unique
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    filename = f"{timestamp}_{file.filename}"
-    filepath = f"uploads/{folder}/{filename}"
-    
-    # Sauvegarder
-    with open(filepath, "wb") as buffer:
-        shutil.copyfileobj(file.file, buffer)
-    
-    # Retourner l'URL
+    os.makedirs(os.path.join("uploads", folder), exist_ok=True)
+    filename = f"{uuid.uuid4().hex}{extension}"
+    filepath = os.path.join("uploads", folder, filename)
+    try:
+        with open(filepath, "xb") as destination:
+            destination.write(data)
+    except OSError:
+        raise HTTPException(status_code=500, detail="Impossible d'enregistrer le fichier.")
     return {"url": f"/uploads/{folder}/{filename}"}
 
 # ============================================================
@@ -81,8 +108,10 @@ def get_books(
 def get_book(
     book_id: int,
     db: Session = Depends(get_db),
+    current_user: Optional[User] = Depends(get_current_active_user_optional),
 ):
     """Récupère un livre par son ID"""
+    _require_book_access(db, book_id, current_user)
     repo = BookRepository(db)
     book = repo.get_book_by_id(book_id)
     if not book:
@@ -141,9 +170,10 @@ def delete_book(
 def toggle_like(
     book_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),  # ✅ Requis
+    current_user: User = Depends(get_current_active_user),
 ):
     """Ajoute ou retire un like (nécessite authentification)"""
+    _require_book_access(db, book_id, current_user)
     repo = BookRepository(db)
     return repo.toggle_like(book_id, current_user.id)
 
@@ -151,9 +181,10 @@ def toggle_like(
 def get_user_like(
     book_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),  # ✅ Requis
+    current_user: User = Depends(get_current_active_user),
 ):
     """Vérifie si l'utilisateur a liké le livre (nécessite authentification)"""
+    _require_book_access(db, book_id, current_user)
     repo = BookRepository(db)
     return repo.get_user_like(book_id, current_user.id)
 
@@ -165,9 +196,10 @@ def get_user_like(
 def get_comments(
     book_id: int,
     db: Session = Depends(get_db),
-    # ✅ Retirer la dépendance optionnelle (public)
+    current_user: Optional[User] = Depends(get_current_active_user_optional),
 ):
     """Récupère les commentaires d'un livre (public)"""
+    _require_book_access(db, book_id, current_user)
     repo = BookRepository(db)
     comments = repo.get_comments_for_book(book_id)
     return comments
@@ -182,8 +214,9 @@ def create_comment(
     current_user: User = Depends(get_current_active_user),
 ):
     """Ajoute un commentaire à un livre"""
+    _require_book_access(db, book_id, current_user)
     repo = BookRepository(db)
-    
+
     try:
         result = repo.create_comment(
             book_id=book_id,
@@ -236,6 +269,10 @@ def toggle_comment_like(
     current_user: User = Depends(get_current_active_user),
 ):
     """Ajoute ou retire un like sur un commentaire"""
+    comment = db.query(BookComment).filter(BookComment.id == comment_id).first()
+    if comment is None:
+        raise HTTPException(status_code=404, detail="Commentaire non trouvé")
+    _require_book_access(db, comment.book_id, current_user)
     repo = BookRepository(db)
     return repo.toggle_comment_like(comment_id, current_user.id)
 

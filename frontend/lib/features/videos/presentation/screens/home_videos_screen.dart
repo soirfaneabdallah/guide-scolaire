@@ -4,13 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/network/api_client.dart';
+import '../../../../core/routing/app_routes.dart';
 import '../../../auth/providers/auth_provider.dart';
 import '../../../dashboard/providers/dashboard_provider.dart';
 import '../../data/repositories/video_repository.dart';
 import '../../domain/entities/video_script.dart';
 import '../providers/video_provider.dart';
 import '../widgets/video_card_horizontal.dart';
-import '../widgets/video_card.dart';
 import '../widgets/subject_card.dart';
 
 class HomeVideosScreen extends StatefulWidget {
@@ -29,6 +29,14 @@ class _HomeVideosScreenState extends State<HomeVideosScreen> {
 
     final apiClient = context.read<ApiClient>();
     final authProvider = context.read<AuthProvider>();
+    final dashboardProvider = context.read<DashboardProvider>();
+
+    // Les matières alimentent les cartes de navigation de l'accueil vidéo.
+    // Elles doivent être chargées après l'authentification, sinon la section
+    // reste vide et l'utilisateur ne peut pas ouvrir une matière.
+    if (authProvider.isAuthenticated) {
+      dashboardProvider.loadSubjectsWithAuth();
+    }
 
     _provider = VideoProvider(
       videoRepository: VideoRepository(apiClient: apiClient),
@@ -347,9 +355,8 @@ class _HomeVideosScreenState extends State<HomeVideosScreen> {
   // ============================================================
 
   void _openSubject(dynamic subject) {
-    Navigator.pushNamed(
-      context,
-      '/subject-videos',
+    Navigator.of(context, rootNavigator: true).pushNamed(
+      AppRoutes.subjectVideos,
       arguments: {
         'subjectId': subject.id,
         'subjectName': subject.name,
@@ -360,10 +367,23 @@ class _HomeVideosScreenState extends State<HomeVideosScreen> {
   }
 
   void _openVideo(VideoScript video) {
-    Navigator.pushNamed(
-      context,
-      '/video',
-      arguments: {'scriptId': video.id},
+    if (video.id.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Cette vidéo ne possède pas d’identifiant valide.')),
+      );
+      return;
+    }
+
+    Navigator.of(context, rootNavigator: true).pushNamed(
+      AppRoutes.videoPlayer,
+      arguments: {
+        'scriptId': video.id.trim(),
+        'title': video.title,
+        'subjectName': null,
+        'description': video.description,
+        'level': video.level,
+        'duration': video.estimatedDurationSeconds,
+      },
     );
   }
 

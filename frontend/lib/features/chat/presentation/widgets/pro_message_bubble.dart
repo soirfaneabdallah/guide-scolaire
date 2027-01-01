@@ -73,16 +73,16 @@ class ProMessageBubble extends StatelessWidget {
                         border: !isUser
                             ? Border.all(
                                 color: isDark
-                                    ? Colors.white.withOpacity(0.06)
-                                    : Colors.black.withOpacity(0.04),
+                                    ? Colors.white.withValues(alpha: 0.06)
+                                    : Colors.black.withValues(alpha: 0.04),
                                 width: 1,
                               )
                             : null,
                         boxShadow: [
                           BoxShadow(
                             color: isDark
-                                ? Colors.black.withOpacity(0.2)
-                                : Colors.black.withOpacity(0.03),
+                                ? Colors.black.withValues(alpha: 0.2)
+                                : Colors.black.withValues(alpha: 0.03),
                             blurRadius: 10,
                             offset: const Offset(0, 2),
                           ),
@@ -172,7 +172,7 @@ class ProMessageBubble extends StatelessWidget {
         ),
         blockquotePadding: const EdgeInsets.all(12),
         blockquoteDecoration: BoxDecoration(
-          color: AppColors.primary.withOpacity(0.05),
+          color: AppColors.primary.withValues(alpha: 0.05),
           borderRadius: BorderRadius.circular(6),
           border: Border(
             left: BorderSide(color: AppColors.primary, width: 3),
@@ -290,8 +290,8 @@ class ProMessageBubble extends StatelessWidget {
               icon,
               size: 13,
               color: isDark
-                  ? Colors.white.withOpacity(0.4)
-                  : Colors.black.withOpacity(0.35),
+                  ? Colors.white.withValues(alpha: 0.4)
+                  : Colors.black.withValues(alpha: 0.35),
             ),
             const SizedBox(width: 4),
             Text(
@@ -300,8 +300,8 @@ class ProMessageBubble extends StatelessWidget {
                 fontSize: 11,
                 fontWeight: FontWeight.w500,
                 color: isDark
-                    ? Colors.white.withOpacity(0.4)
-                    : Colors.black.withOpacity(0.35),
+                    ? Colors.white.withValues(alpha: 0.4)
+                    : Colors.black.withValues(alpha: 0.35),
               ),
             ),
           ],
@@ -382,8 +382,8 @@ class _TypingDotState extends State<_TypingDot>
         height: 7,
         decoration: BoxDecoration(
           color: isDark(context)
-              ? Colors.white.withOpacity(0.4)
-              : Colors.black.withOpacity(0.3),
+              ? Colors.white.withValues(alpha: 0.4)
+              : Colors.black.withValues(alpha: 0.3),
           shape: BoxShape.circle,
         ),
       ),

@@ -15,6 +15,7 @@ class AuthService:
 
     def login(self, email: str, password: str) -> dict:
         """Authentifie un utilisateur"""
+        email = email.strip().lower()
         user = self.db.query(User).filter(User.email == email).first()
         
         if not user or not verify_password(password, user.password_hash):
@@ -80,23 +81,35 @@ class AuthService:
             }
         }
 
+    def refresh_token(self, refresh_token: str) -> dict:
+        """Valide un refresh token et émet une nouvelle paire de jetons."""
+        from ..core.security import decode_token
+        payload = decode_token(refresh_token, expected_type="refresh")
+        subject = payload.get("sub")
+        try:
+            user_id = int(subject)
+        except (TypeError, ValueError):
+            raise ValueError("Refresh token invalide ou expiré.")
+        user = self.db.query(User).filter(User.id == user_id).first()
+        if user is None or not user.is_active:
+            raise ValueError("Session invalide.")
+        access = create_access_token({"sub": str(user.id), "email": user.email, "role": user.role})
+        refresh = create_refresh_token({"sub": str(user.id)})
+        return {"access_token": access, "refresh_token": refresh, "token_type": "bearer"}
+
     def register(self, email: str, password: str, first_name: str, last_name: str, **kwargs) -> User:
         """Crée un nouvel utilisateur"""
-        # Tronquer le mot de passe si trop long
-        if len(password) > 72:
-            password = password[:72]
+        email = email.strip().lower()
+        if not isinstance(password, str) or not 8 <= len(password) <= 72:
+            raise ValueError("Le mot de passe doit contenir entre 8 et 72 caractères.")
         
         # Vérifier si l'email existe déjà
         existing = self.db.query(User).filter(User.email == email).first()
         if existing:
             raise ValueError("Cet email est déjà utilisé")
         
-        # Récupérer le rôle (en minuscules)
-        role = kwargs.get('role', UserRole.STUDENT)
-        if isinstance(role, UserRole):
-            role = role.value.lower()  # ✅ en minuscules
-        elif isinstance(role, str):
-            role = role.lower()
+        # Les inscriptions publiques ne peuvent jamais créer un compte privilégié.
+        role = UserRole.STUDENT.value
         
         # Préférences en JSON
         preferences = kwargs.get('preferences', {})

@@ -1,7 +1,5 @@
 // frontend/lib/features/videos/data/models/video_job_model.dart
 
-import '../../domain/entities/video_script.dart';
-
 /// Modèle de données pour un job de génération vidéo.
 /// Fait le pont entre l'API et les entités métier.
 class VideoJobModel {

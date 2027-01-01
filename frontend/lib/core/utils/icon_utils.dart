@@ -42,11 +42,8 @@ class IconUtils {
     try {
       // Tenter de créer une icône Material avec ce nom
       // Note: Cette méthode n'est pas parfaite, mais fonctionne pour la plupart des noms
-      final iconData = IconData(
-        name.hashCode,
-        fontFamily: 'MaterialIcons',
-      );
-      return true;
+      // IconData accepte tout codepoint : on conserve ici le comportement existant.
+      return name.trim().isNotEmpty;
     } catch (_) {
       return false;
     }

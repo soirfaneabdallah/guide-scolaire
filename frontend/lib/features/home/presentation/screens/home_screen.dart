@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/routing/app_router.dart';
 import '../../../../core/routing/app_routes.dart';
+import '../../../../core/widgets/theme_toggle_button.dart';
 import '../../../auth/providers/auth_provider.dart';
 import '../../../videos/presentation/screens/home_videos_screen.dart';
 import '../../widgets/home_cta.dart';
@@ -88,7 +89,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
         return Scaffold(
           key: _scaffoldKey,
-          backgroundColor: Colors.white,
+          backgroundColor: Theme.of(context).scaffoldBackgroundColor,
           extendBodyBehindAppBar: false,
           drawer: isMobile ? const HomeDrawer() : null,
           appBar: _buildAppBar(isMobile, isDesktop),
@@ -142,12 +143,12 @@ class _HomeScreenState extends State<HomeScreen> {
   // ============================================================
 
   PreferredSizeWidget _buildAppBar(bool isMobile, bool isDesktop) {
-    final bgColor = _isScrolled
-        ? Colors.white
-        : Colors.white.withValues(alpha: 0.95);
+    final theme = Theme.of(context);
+    final bgColor = theme.colorScheme.surface.withValues(alpha: _isScrolled ? 1 : 0.96);
 
     return AppBar(
       backgroundColor: bgColor,
+      foregroundColor: theme.colorScheme.onSurface,
       elevation: 0,
       scrolledUnderElevation: _isScrolled ? 1 : 0,
       surfaceTintColor: Colors.transparent,
@@ -161,7 +162,17 @@ class _HomeScreenState extends State<HomeScreen> {
           : null,
       title: _buildLogo(isMobile),
       centerTitle: false,
-      actions: isMobile ? [] : _buildActions(context, isDesktop),
+      actions: isMobile
+          ? [
+              const ThemeToggleButton(),
+              IconButton(
+                tooltip: 'Se connecter',
+                onPressed: () => AppRouter.pushNamed(context, AppRoutes.login),
+                icon: const Icon(Icons.login_outlined),
+              ),
+              const SizedBox(width: 4),
+            ]
+          : _buildActions(context, isDesktop),
     );
   }
 
@@ -228,6 +239,7 @@ class _HomeScreenState extends State<HomeScreen> {
           );
         }),
       const SizedBox(width: 8),
+      const ThemeToggleButton(),
 
       // Bouton "Se connecter"
       TextButton(

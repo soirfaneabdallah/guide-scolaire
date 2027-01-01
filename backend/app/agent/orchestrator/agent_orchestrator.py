@@ -72,7 +72,8 @@ class AgentOrchestrator:
                 session_id=session_id,
                 subject=subject or "general",
                 level=level,
-                max_iterations=max_iterations
+                max_iterations=max_iterations,
+                context=context or {},
             )
             
             duration_ms = (datetime.now() - start_time).total_seconds() * 1000

@@ -85,7 +85,7 @@ class _LibraryScreenState extends State<LibraryScreen>
       decoration: BoxDecoration(
         color: Colors.white,
         border: Border(
-          bottom: BorderSide(color: AppColors.border.withOpacity(0.3)),
+          bottom: BorderSide(color: AppColors.border.withValues(alpha: 0.3)),
         ),
       ),
       child: Row(
@@ -139,7 +139,7 @@ class _LibraryScreenState extends State<LibraryScreen>
       decoration: BoxDecoration(
         color: Colors.white,
         border: Border(
-          bottom: BorderSide(color: AppColors.border.withOpacity(0.3)),
+          bottom: BorderSide(color: AppColors.border.withValues(alpha: 0.3)),
         ),
       ),
       child: Row(
@@ -206,7 +206,7 @@ class _LibraryScreenState extends State<LibraryScreen>
             Icon(
               Icons.library_books_outlined,
               size: 64,
-              color: AppColors.textTertiary.withOpacity(0.3),
+              color: AppColors.textTertiary.withValues(alpha: 0.3),
             ),
             const SizedBox(height: 16),
             Text(
@@ -258,13 +258,20 @@ class _LibraryScreenState extends State<LibraryScreen>
   }
 
   // ✅ Passer le provider à BookDetailScreen
-  void _navigateToBookDetail(BuildContext context, Book book, LibraryProvider provider) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => BookDetailScreen(
+  void _navigateToBookDetail(
+    BuildContext context,
+    Book book,
+    LibraryProvider provider,
+  ) {
+    // La bibliothèque est affichée dans le contenu du tableau de bord.
+    // Utiliser explicitement le navigateur racine évite qu'une navigation
+    // soit capturée par un éventuel Navigator imbriqué dans un écran parent.
+    Navigator.of(context, rootNavigator: true).push<void>(
+      MaterialPageRoute<void>(
+        settings: RouteSettings(name: '/library/book/${book.id}'),
+        builder: (_) => BookDetailScreen(
           book: book,
-          provider: provider,  // ✅ Passer le provider
+          provider: provider,
         ),
       ),
     );
@@ -298,9 +305,9 @@ class _FilterChip extends StatelessWidget {
       margin: const EdgeInsets.only(right: 8),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       decoration: BoxDecoration(
-        color: AppColors.primary.withOpacity(0.1),
+        color: AppColors.primary.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.primary.withOpacity(0.2)),
+        border: Border.all(color: AppColors.primary.withValues(alpha: 0.2)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,

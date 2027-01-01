@@ -73,7 +73,7 @@ class VideoCardHorizontal extends StatelessWidget {
                     vertical: 1,
                   ),
                   decoration: BoxDecoration(
-                    color: subjectColor.withOpacity(0.15),
+                    color: subjectColor.withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(4),
                   ),
                   child: Text(

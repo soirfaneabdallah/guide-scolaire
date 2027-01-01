@@ -32,7 +32,8 @@ class ScriptRequest(BaseModel):
     subject: Optional[str] = Field(None, description="Matière")
     level: str = Field("4ème", description="Niveau scolaire")
     language: str = Field("fr", description="Langue")
-    target_duration: int = Field(120, description="Durée cible (secondes)")
+    target_duration: int = Field(120, ge=30, le=600, description="Durée cible (secondes)")
+    n_scenes: int = Field(4, ge=1, le=15, description="Nombre de scènes à générer")
 
     class Config:
         json_schema_extra = {

@@ -34,8 +34,8 @@ class _BookCardState extends State<BookCard> {
     // ✅ Créer la matrice de transformation
     final Matrix4 transform = _isHovered
         ? (Matrix4.identity()
-          ..translate(0, -8, 0)
-          ..scale(1.02))
+          ..translateByDouble(0, -8, 0, 1)
+          ..scaleByDouble(1.02, 1.02, 1.02, 1))
         : Matrix4.identity();
 
     return MouseRegion(
@@ -55,14 +55,14 @@ class _BookCardState extends State<BookCard> {
             boxShadow: [
               if (_isHovered)
                 BoxShadow(
-                  color: AppColors.primary.withOpacity(0.15),
+                  color: AppColors.primary.withValues(alpha: 0.15),
                   blurRadius: 20,
                   offset: const Offset(0, 8),
                   spreadRadius: 0,
                 )
               else
                 BoxShadow(
-                  color: Colors.black.withOpacity(0.06),
+                  color: Colors.black.withValues(alpha: 0.06),
                   blurRadius: 12,
                   offset: const Offset(0, 4),
                   spreadRadius: 0,
@@ -137,7 +137,7 @@ class _BookCardState extends State<BookCard> {
                               end: Alignment.bottomCenter,
                               colors: [
                                 Colors.transparent,
-                                Colors.black.withOpacity(0.3),
+                                Colors.black.withValues(alpha: 0.3),
                               ],
                               stops: const [0.6, 1.0],
                             ),
@@ -155,7 +155,7 @@ class _BookCardState extends State<BookCard> {
                               vertical: 4,
                             ),
                             decoration: BoxDecoration(
-                              color: Colors.black.withOpacity(0.7),
+                              color: Colors.black.withValues(alpha: 0.7),
                               borderRadius: BorderRadius.circular(6),
                             ),
                             child: Row(
@@ -189,7 +189,7 @@ class _BookCardState extends State<BookCard> {
                             vertical: 3,
                           ),
                           decoration: BoxDecoration(
-                            color: Colors.black.withOpacity(0.7),
+                            color: Colors.black.withValues(alpha: 0.7),
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: Row(
@@ -225,7 +225,7 @@ class _BookCardState extends State<BookCard> {
                             shape: BoxShape.circle,
                             boxShadow: [
                               BoxShadow(
-                                color: AppColors.primary.withOpacity(0.4),
+                                color: AppColors.primary.withValues(alpha: 0.4),
                                 blurRadius: 8,
                               ),
                             ],

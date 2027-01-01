@@ -1,76 +1,119 @@
-// frontend/test/features/chat/presentation/providers/chat_provider_test.dart
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mockito/mockito.dart';
 import 'package:guide_scolaire/features/chat/domain/entities/message.dart';
-import 'package:guide_scolaire/features/chat/repositories/i_chat_repository.dart';
+import 'package:guide_scolaire/features/chat/repositories/chat_repository.dart';
 import 'package:guide_scolaire/features/chat/presentation/providers/chat_provider.dart';
 import 'package:guide_scolaire/features/auth/providers/auth_provider.dart';
 
-// Mock généré avec mockito
-class MockChatRepository extends Mock implements IChatRepository {}
+class FakeChatRepository implements ChatRepository {
+  Future<List<Message>> Function({required int subjectId, int limit, int offset})?
+      onGetHistory;
+  Future<Message> Function({required String question, required int subjectId})?
+      onSendMessage;
 
-class MockAuthProvider extends Mock implements AuthProvider {}
+  @override
+  Future<List<Message>> getHistory({
+    required int subjectId,
+    int limit = 100,
+    int offset = 0,
+  }) async {
+    return onGetHistory?.call(
+          subjectId: subjectId,
+          limit: limit,
+          offset: offset,
+        ) ??
+        <Message>[];
+  }
+
+  @override
+  Future<Message> sendMessage({
+    required String question,
+    required int subjectId,
+  }) async {
+    final handler = onSendMessage;
+    if (handler == null) {
+      throw StateError('sendMessage handler was not configured');
+    }
+    return handler(question: question, subjectId: subjectId);
+  }
+
+  @override
+  Future<Message> requestVideo({
+    required String prompt,
+    required int subjectId,
+  }) async {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<void> clearHistory({required int subjectId}) async {}
+}
+
+class FakeAuthProvider extends Mock implements AuthProvider {}
 
 void main() {
   late ChatProvider provider;
-  late MockChatRepository mockRepository;
-  late MockAuthProvider mockAuthProvider;
+  late FakeChatRepository repository;
 
-  setUp(() {
-    mockRepository = MockChatRepository();
-    mockAuthProvider = MockAuthProvider();
-    when(mockAuthProvider.userId).thenReturn(1);
+  setUp(() async {
+    repository = FakeChatRepository();
     provider = ChatProvider(
-      chatRepository: mockRepository,
-      authProvider: mockAuthProvider,
+      chatRepository: repository,
+      authProvider: FakeAuthProvider(),
+      subjectId: 1,
     );
+    await provider.loadHistory();
   });
 
-  test('sendMessage should add user message and repository response', () async {
-    // Arrange
-    const question = 'Qu\'est-ce qu\'une fraction ?';
+  test('sendMessage adds the user message and repository response', () async {
+    const question = "Qu'est-ce qu'une fraction ?";
     final responseMessage = Message(
       id: '123',
       content: 'Une fraction est une division...',
       isUser: false,
       timestamp: DateTime.now(),
     );
-    when(mockRepository.sendMessage(question, userId: 1))
-        .thenAnswer((_) async => responseMessage);
+    repository.onSendMessage = ({required String question, required int subjectId}) async {
+      expect(subjectId, 1);
+      expect(question, "Qu'est-ce qu'une fraction ?");
+      return responseMessage;
+    };
 
-    // Act
     await provider.sendMessage(question);
 
-    // Assert
-    expect(provider.messages.length, 3); // welcome + user + assistant
-    expect(provider.messages[1].content, question);
-    expect(provider.messages[2].content, responseMessage.content);
+    expect(provider.messages.length, 2);
+    expect(provider.messages[0].content, question);
+    expect(provider.messages[1].content, responseMessage.content);
     expect(provider.isLoading, false);
   });
 
-  test('sendMessage should handle error gracefully', () async {
-    // Arrange
-    const question = 'Qu\'est-ce qu\'une fraction ?';
-    when(mockRepository.sendMessage(question, userId: 1))
-        .thenThrow(Exception('Network error'));
+  test('sendMessage handles repository errors without exposing details', () async {
+    repository.onSendMessage = ({required question, required subjectId}) async {
+      throw Exception('Network error');
+    };
 
-    // Act
-    await provider.sendMessage(question);
+    await provider.sendMessage("Qu'est-ce qu'une fraction ?");
 
-    // Assert
-    expect(provider.messages.length, 3); // welcome + user + error
-    expect(provider.messages[2].isError, true);
+    expect(provider.messages.length, 2);
+    expect(provider.messages[1].isError, true);
+    expect(provider.messages[1].content, contains('Veuillez réessayer'));
     expect(provider.error, isNotNull);
     expect(provider.isLoading, false);
   });
 
-  test('clearConversation should reset messages', () {
-    // Act
+  test('clearConversation removes all messages', () async {
+    repository.onSendMessage = ({required question, required subjectId}) async {
+      return Message(
+        id: '456',
+        content: 'Bonjour !',
+        isUser: false,
+        timestamp: DateTime.now(),
+      );
+    };
+    await provider.sendMessage('Bonjour');
+
     provider.clearConversation();
 
-    // Assert
-    expect(provider.messages.length, 1);
-    expect(provider.messages[0].content, startsWith('👋 Bonjour !'));
+    expect(provider.messages, isEmpty);
   });
 }

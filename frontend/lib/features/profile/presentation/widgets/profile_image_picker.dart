@@ -1,6 +1,5 @@
 // frontend/lib/features/profile/widgets/profile_image_picker.dart
 
-import 'dart:io' show File, Directory; // ✅ Import conditionnel
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:dio/dio.dart';
@@ -30,9 +29,7 @@ class ProfileImagePicker extends StatefulWidget {
 class _ProfileImagePickerState extends State<ProfileImagePicker> {
   // ✅ Utiliser Uint8List pour stocker l'image (compatible Web)
   Uint8List? _selectedImageBytes;
-  String? _selectedImagePath; // Pour le nom du fichier
   bool _isLoading = false;
-  String? _uploadedImageUrl;
 
   @override
   Widget build(BuildContext context) {
@@ -49,7 +46,7 @@ class _ProfileImagePickerState extends State<ProfileImagePicker> {
               gradient: AppColors.primaryGradient,
               boxShadow: [
                 BoxShadow(
-                  color: AppColors.primary.withOpacity(0.3),
+                  color: AppColors.primary.withValues(alpha: 0.3),
                   blurRadius: 12,
                   offset: const Offset(0, 4),
                 ),
@@ -221,8 +218,8 @@ class _ProfileImagePickerState extends State<ProfileImagePicker> {
         padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
           color: isDestructive
-              ? AppColors.error.withOpacity(0.1)
-              : AppColors.primary.withOpacity(0.1),
+              ? AppColors.error.withValues(alpha: 0.1)
+              : AppColors.primary.withValues(alpha: 0.1),
           borderRadius: BorderRadius.circular(10),
         ),
         child: Icon(
@@ -270,7 +267,6 @@ class _ProfileImagePickerState extends State<ProfileImagePicker> {
         if (mounted) {
           setState(() {
             _selectedImageBytes = bytes;
-            _selectedImagePath = fileName;
             _isLoading = false;
           });
         }
@@ -321,7 +317,6 @@ class _ProfileImagePickerState extends State<ProfileImagePicker> {
   void _removeImage() {
     setState(() {
       _selectedImageBytes = null;
-      _selectedImagePath = null;
     });
     widget.onImageSelected(null);
   }

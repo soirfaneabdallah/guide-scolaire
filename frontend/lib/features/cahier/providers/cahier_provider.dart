@@ -92,7 +92,6 @@ class CahierProvider extends ChangeNotifier {
   List<DrawingElement> _elements = [];
   List<DrawingElement> _selectedElements = [];
   DrawingElement? _currentElement;
-  Offset? _startPosition;
 
   // ===== Historique =====
   List<List<DrawingElement>> _history = [];
@@ -249,7 +248,6 @@ class CahierProvider extends ChangeNotifier {
   }
 
   void startDrawing(Offset position) {
-    _startPosition = position;
     _currentElement = DrawingElement(
       id: DateTime.now().millisecondsSinceEpoch.toString(),
       type: _currentTool,
@@ -273,7 +271,6 @@ class CahierProvider extends ChangeNotifier {
       _saveHistory();
       _saveCurrentPage();
       _currentElement = null;
-      _startPosition = null;
       notifyListeners();
     }
   }

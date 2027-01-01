@@ -46,6 +46,7 @@ class VideoJobResponse(BaseModel):
     elapsed_seconds: int = 0
     
     # Résultats
+    script_id: Optional[str] = None
     video_url: Optional[str] = None
     thumbnail_url: Optional[str] = None
     error_message: Optional[str] = None
@@ -204,10 +205,11 @@ class VideoReportResponse(BaseModel):
 class VideoGenerationRequest(BaseModel):
     """Requête de génération d'une vidéo"""
     prompt: str = Field(..., min_length=3, max_length=500)
-    subject_id: Optional[int] = None
+    subject_id: int = Field(..., gt=0)
     level: Optional[str] = None
     duration_seconds: int = Field(180, ge=30, le=600)
     language: str = "fr"
+    answers: Dict[str, str] = Field(default_factory=dict)
 
 
 class VideoGenerationResponse(BaseModel):

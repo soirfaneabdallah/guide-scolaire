@@ -125,7 +125,8 @@ class SettingsProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  @override
   void dispose() {
-    // Nettoyage si nécessaire
+    super.dispose();
   }
 }

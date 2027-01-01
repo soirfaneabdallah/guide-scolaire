@@ -2,11 +2,11 @@
 
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../../core/config/environment.dart';
 import '../models/book.dart';
 import '../models/book_comment.dart';
 import '../providers/library_provider.dart';
 import '../../../core/constants/app_colors.dart';
-import '../../../core/config/environment.dart';
 
 class BookDetailScreen extends StatefulWidget {
   const BookDetailScreen({
@@ -29,7 +29,6 @@ class _BookDetailScreenState extends State<BookDetailScreen>
   final FocusNode _focusNode = FocusNode();
 
   int? _replyingTo;
-  String? _replyToName;
   bool _isLiked = false;
   bool _isSubmitting = false;
   final Map<int, bool> _commentLikes = {};
@@ -75,11 +74,9 @@ class _BookDetailScreenState extends State<BookDetailScreen>
     setState(() {
       if (_replyingTo == commentId) {
         _replyingTo = null;
-        _replyToName = null;
         _commentController.clear();
       } else {
         _replyingTo = commentId;
-        _replyToName = userName;
         _commentController.clear();
         _focusNode.requestFocus();
       }
@@ -89,7 +86,6 @@ class _BookDetailScreenState extends State<BookDetailScreen>
   void _cancelReply() {
     setState(() {
       _replyingTo = null;
-      _replyToName = null;
       _commentController.clear();
     });
   }
@@ -197,8 +193,8 @@ class _BookDetailScreenState extends State<BookDetailScreen>
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
             colors: [
-              Colors.black.withOpacity(0.1),
-              Colors.black.withOpacity(0.5),
+              Colors.black.withValues(alpha: 0.1),
+              Colors.black.withValues(alpha: 0.5),
             ],
           ),
         ),
@@ -213,7 +209,7 @@ class _BookDetailScreenState extends State<BookDetailScreen>
                     shape: BoxShape.circle,
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withOpacity(0.3),
+                        color: Colors.black.withValues(alpha: 0.3),
                         blurRadius: 20,
                         spreadRadius: 5,
                       ),
@@ -234,7 +230,7 @@ class _BookDetailScreenState extends State<BookDetailScreen>
                     fontWeight: FontWeight.w500,
                     shadows: [
                       Shadow(
-                        color: Colors.black.withOpacity(0.5),
+                        color: Colors.black.withValues(alpha: 0.5),
                         blurRadius: 8,
                       ),
                     ],
@@ -398,7 +394,7 @@ class _BookDetailScreenState extends State<BookDetailScreen>
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
               decoration: BoxDecoration(
-                color: AppColors.primary.withOpacity(isDark ? 0.18 : 0.1),
+                color: AppColors.primary.withValues(alpha: isDark ? 0.18 : 0.1),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Text(
@@ -444,7 +440,7 @@ class _BookDetailScreenState extends State<BookDetailScreen>
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: isDark ? Colors.white.withOpacity(0.05) : Colors.grey[100],
+                color: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.grey[100],
                 shape: BoxShape.circle,
               ),
               child: Icon(
@@ -497,14 +493,14 @@ class _BookDetailScreenState extends State<BookDetailScreen>
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: isDark
-            ? (isReply ? Colors.white.withOpacity(0.035) : AppColors.surfaceDark)
+            ? (isReply ? Colors.white.withValues(alpha: 0.035) : AppColors.surfaceDark)
             : (isReply ? Colors.grey[50] : Colors.white),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
           color: isReplying
-              ? AppColors.primary.withOpacity(0.4)
+              ? AppColors.primary.withValues(alpha: 0.4)
               : (isDark
-                  ? (isReply ? Colors.white.withOpacity(0.06) : AppColors.borderDark)
+                  ? (isReply ? Colors.white.withValues(alpha: 0.06) : AppColors.borderDark)
                   : Colors.grey[200]!),
           width: isReplying ? 1.4 : 1,
         ),
@@ -556,7 +552,7 @@ class _BookDetailScreenState extends State<BookDetailScreen>
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                             decoration: BoxDecoration(
-                              color: AppColors.primary.withOpacity(isDark ? 0.16 : 0.1),
+                              color: AppColors.primary.withValues(alpha: isDark ? 0.16 : 0.1),
                               borderRadius: BorderRadius.circular(12),
                             ),
                             child: const Text(
@@ -595,7 +591,7 @@ class _BookDetailScreenState extends State<BookDetailScreen>
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
                     color: isReplying
-                        ? AppColors.primary.withOpacity(isDark ? 0.16 : 0.1)
+                        ? AppColors.primary.withValues(alpha: isDark ? 0.16 : 0.1)
                         : (isDark ? Colors.grey[800] : Colors.grey[100]),
                     borderRadius: BorderRadius.circular(16),
                   ),
@@ -619,7 +615,7 @@ class _BookDetailScreenState extends State<BookDetailScreen>
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
-                    color: isLiked ? Colors.red.withOpacity(0.1) : (isDark ? Colors.grey[800] : Colors.grey[100]),
+                    color: isLiked ? Colors.red.withValues(alpha: 0.1) : (isDark ? Colors.grey[800] : Colors.grey[100]),
                     borderRadius: BorderRadius.circular(16),
                   ),
                   child: Row(
@@ -680,7 +676,7 @@ class _BookDetailScreenState extends State<BookDetailScreen>
             decoration: BoxDecoration(
               border: Border(
                 left: BorderSide(
-                  color: isDark ? Colors.white.withOpacity(0.12) : Colors.black.withOpacity(0.08),
+                  color: isDark ? Colors.white.withValues(alpha: 0.12) : Colors.black.withValues(alpha: 0.08),
                   width: 2,
                 ),
               ),
@@ -846,7 +842,6 @@ class _BookDetailScreenState extends State<BookDetailScreen>
         _commentController.clear();
         setState(() {
           _replyingTo = null;
-          _replyToName = null;
           _isSubmitting = false;
         });
         await _loadComments();
@@ -878,7 +873,6 @@ class _BookDetailScreenState extends State<BookDetailScreen>
         _commentController.clear();
         setState(() {
           _replyingTo = null;
-          _replyToName = null;
           _isSubmitting = false;
           _collapsedThreads.remove(parentId);
         });
@@ -894,16 +888,47 @@ class _BookDetailScreenState extends State<BookDetailScreen>
     }
   }
 
-  void _openPDF(String url) async {
+  Future<void> _openPDF(String url) async {
     try {
-      final uri = Uri.parse(url);
-      if (await canLaunchUrl(uri)) {
-        await launchUrl(uri, mode: LaunchMode.externalApplication);
-      } else {
-        _showMessage('Impossible d\'ouvrir le PDF', isError: true);
+      final rawUrl = url.trim();
+      if (rawUrl.isEmpty) {
+        _showMessage('Aucun document PDF n’est associé à ce livre.', isError: true);
+        return;
+      }
+
+      final parsedUri = Uri.tryParse(rawUrl);
+      if (parsedUri == null) {
+        _showMessage('Adresse du document invalide.', isError: true);
+        return;
+      }
+
+      // Les fichiers peuvent être enregistrés avec une URL absolue ou
+      // un chemin relatif renvoyé par l'API.
+      final apiClient = widget.provider.apiClient;
+      if (apiClient == null) {
+        _showMessage('Le service de documents n’est pas configuré.', isError: true);
+        return;
+      }
+      final uri = apiClient.resolveServerUri(rawUrl);
+
+      if (uri.scheme != 'http' && uri.scheme != 'https') {
+        _showMessage('Adresse du document non prise en charge.', isError: true);
+        return;
+      }
+
+      // Ne pas bloquer l'ouverture sur canLaunchUrl : sur Flutter Web,
+      // cette vérification peut renvoyer false même pour une URL HTTP valide.
+      final opened = await launchUrl(
+        uri,
+        mode: LaunchMode.platformDefault,
+        webOnlyWindowName: '_blank',
+      );
+
+      if (!opened) {
+        _showMessage('Le navigateur n’a pas pu ouvrir le document.', isError: true);
       }
     } catch (e) {
-      _showMessage('Erreur: $e', isError: true);
+      _showMessage('Erreur lors de l’ouverture du document : $e', isError: true);
     }
   }
 

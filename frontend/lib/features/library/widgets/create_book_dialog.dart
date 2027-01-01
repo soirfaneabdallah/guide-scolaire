@@ -234,7 +234,7 @@ class _CreateBookDialogState extends State<CreateBookDialog>
             shape: BoxShape.circle,
             boxShadow: [
               BoxShadow(
-                color: AppColors.primary.withOpacity(0.3),
+                color: AppColors.primary.withValues(alpha: 0.3),
                 blurRadius: 12,
               ),
             ],
@@ -340,7 +340,7 @@ class _CreateBookDialogState extends State<CreateBookDialog>
     required bool isDark,
   }) {
     return DropdownButtonFormField(
-      value: value,
+      initialValue: value,
       decoration: InputDecoration(
         labelText: label,
         labelStyle: TextStyle(
@@ -401,7 +401,7 @@ class _CreateBookDialogState extends State<CreateBookDialog>
         padding: EdgeInsets.all(isMobile ? 12 : 16),
         decoration: BoxDecoration(
           color: hasFile
-              ? AppColors.success.withOpacity(0.05)
+              ? AppColors.success.withValues(alpha: 0.05)
               : isDark
                   ? AppColors.darkBackground
                   : AppColors.background,
@@ -419,7 +419,7 @@ class _CreateBookDialogState extends State<CreateBookDialog>
           boxShadow: [
             if (isDragging)
               BoxShadow(
-                color: AppColors.primary.withOpacity(0.1),
+                color: AppColors.primary.withValues(alpha: 0.1),
                 blurRadius: 12,
               ),
           ],
@@ -431,7 +431,7 @@ class _CreateBookDialogState extends State<CreateBookDialog>
               height: 40,
               decoration: BoxDecoration(
                 color: hasFile
-                    ? AppColors.success.withOpacity(0.1)
+                    ? AppColors.success.withValues(alpha: 0.1)
                     : isDark
                         ? Colors.grey[800]
                         : Colors.grey[100],
@@ -529,8 +529,8 @@ class _CreateBookDialogState extends State<CreateBookDialog>
             onChanged: (value) {
               setState(() => _isPublic = value);
             },
-            activeColor: AppColors.primary,
-            activeTrackColor: AppColors.primary.withOpacity(0.3),
+            activeThumbColor: AppColors.primary,
+            activeTrackColor: AppColors.primary.withValues(alpha: 0.3),
           ),
         ],
       ),
