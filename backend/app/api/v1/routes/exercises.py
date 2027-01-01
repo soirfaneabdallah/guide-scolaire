@@ -117,6 +117,7 @@ def _exercise_payload(
         "last_score_percent": last_score,
         "status": "completed" if is_completed else ("in_progress" if attempt_count else "not_started"),
         "is_published": exercise.status == "published",
+        "publication_status": exercise.status,
         "created_at": exercise.created_at.isoformat() if exercise.created_at else None,
     }
 
@@ -150,11 +151,13 @@ def list_exercises(
     query = db.query(Exercise)
     if include_drafts:
         _require_staff(current_user)
-        visibility = (
-            Exercise.status == "published"
-            if str(current_user.role or "").casefold() == "admin"
-            else or_(Exercise.status == "published", Exercise.created_by == current_user.id)
-        )
+        if str(current_user.role or "").casefold() == "admin":
+            visibility = Exercise.status.in_(["published", "draft"])
+        else:
+            visibility = or_(
+                Exercise.status == "published",
+                (Exercise.created_by == current_user.id) & (Exercise.status == "draft"),
+            )
         query = query.filter(visibility)
     else:
         query = query.filter(Exercise.status == "published")
