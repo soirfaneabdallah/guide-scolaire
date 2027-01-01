@@ -7,16 +7,17 @@ import logging
 import tempfile
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, BackgroundTasks
+from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 from pydantic import BaseModel
 
 from src.services.thumbnail.generator import ThumbnailGenerator
+from src.api.security import require_internal_service_token
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/thumbnail", tags=["Thumbnail"])
+router = APIRouter(prefix="/api/thumbnail", tags=["Thumbnail"], dependencies=[Depends(require_internal_service_token)])
 
 
 class ThumbnailRequest(BaseModel):
