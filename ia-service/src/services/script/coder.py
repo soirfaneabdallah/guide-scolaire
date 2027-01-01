@@ -123,6 +123,6 @@ class MainScene(Scene):
         self.play(Transform(definition, example))
         self.wait(3)
 
-        self.play(FadeOut(title), FadeOut(example))
+        self.play(FadeOut(title), FadeOut(definition))
         self.wait(1)
 '''
