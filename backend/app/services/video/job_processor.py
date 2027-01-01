@@ -26,6 +26,10 @@ from app.services.video.ia_service_client import IAServiceClient
 logger = logging.getLogger(__name__)
 
 
+class VideoJobCancelled(RuntimeError):
+    """Raised when a durable video job is cancelled between render stages."""
+
+
 def release_quota_reservation(db: Session, job_id: str) -> bool:
     """Release a pending quota reservation once, using its original quota periods."""
     reservation = (
@@ -291,11 +295,35 @@ async def process_video_job(job_id: str):
                 f".{video_script.id}.{uuid.uuid4().hex}.part.mp4"
             )
             renderer = StreamRenderer()
+
+            async def _report_scene_progress(completed: int, total: int) -> None:
+                progress_db = SessionLocal()
+                try:
+                    active_job = (
+                        progress_db.query(VideoJob)
+                        .filter(VideoJob.id == job_id)
+                        .first()
+                    )
+                    if active_job is None or active_job.status == JobStatusModel.CANCELLED:
+                        raise VideoJobCancelled("Génération annulée pendant le rendu.")
+                    active_job.progress = min(
+                        95,
+                        70 + int(25 * completed / max(1, total)),
+                    )
+                    active_job.updated_at = datetime.utcnow()
+                    progress_db.commit()
+                except Exception:
+                    progress_db.rollback()
+                    raise
+                finally:
+                    progress_db.close()
+
             render_success = await renderer.render_video_to_file(
                 script_id=video_script.id,
                 scenes=enriched_scenes,
                 output_path=str(temporary_video_path),
                 language=job.language or "fr",
+                progress_callback=_report_scene_progress,
             )
 
             if (
@@ -380,6 +408,16 @@ async def process_video_job(job_id: str):
         # traitée par le worker durable (pas par un thread daemon jetable).
         await generate_thumbnail_for_script(video_script.id)
 
+    except VideoJobCancelled:
+        db.rollback()
+        if temporary_video_path is not None:
+            try:
+                temporary_video_path.unlink(missing_ok=True)
+            except OSError:
+                logger.warning("Impossible de supprimer le MP4 temporaire %s", temporary_video_path)
+        release_quota_reservation(db, job_id)
+        db.commit()
+        logger.info("Job vidéo %s annulé pendant la préparation.", job_id)
     except Exception as e:
         # Une erreur SQLAlchemy laisse la session en état failed jusqu'au
         # rollback. Sans cela, le job peut rester bloqué sur SYNTHESIZING.
