@@ -19,11 +19,9 @@ from sqlalchemy.exc import IntegrityError
 from typing import Optional, List
 from datetime import datetime, timedelta
 import logging
-import traceback
-import uuid
 
 from ....core.database import get_db
-from ....core.paths import THUMBNAILS_DIR, VIDEO_STORAGE_DIR
+from ....core.paths import VIDEO_STORAGE_DIR
 from ....core.security import create_media_token
 from ....core.dependencies import (
     get_current_active_user,
@@ -34,11 +32,13 @@ from ....models.subject import Subject
 from ....models.video_script import VideoScript
 from ....models.video_job import VideoJob, JobStatus as JobStatusModel
 from ....models.video_quota import UserQuota
-from ....models.video_quota_reservation import VideoQuotaReservation
 from ....models.chapter import Chapter
 from ....models.user_progress import UserProgress
 from ....services.video.stream_renderer import StreamRenderer
-from ....services.video.ia_service_client import IAServiceClient
+from ....services.video.job_processor import (
+    release_quota_reservation,
+    generate_thumbnail_for_script,
+)
 from ....schemas.video_schemas import (
     VideoScriptResponse,
     VideoScriptDetailResponse,
@@ -63,36 +63,6 @@ router = APIRouter(prefix="/videos", tags=["Videos"])
 
 
 
-def _release_quota_reservation(db: Session, job_id: str) -> bool:
-    """Release a pending quota reservation once, using its original quota periods."""
-    reservation = (
-        db.query(VideoQuotaReservation)
-        .filter(VideoQuotaReservation.job_id == job_id)
-        .with_for_update()
-        .first()
-    )
-    if reservation is None or reservation.status != "reserved":
-        return False
-
-    quota = (
-        db.query(UserQuota)
-        .filter(UserQuota.user_id == reservation.user_id)
-        .with_for_update()
-        .first()
-    )
-    if quota is not None:
-        seconds = max(0, int(reservation.reserved_seconds or 0))
-        if quota.quota_date and quota.quota_date.date() == reservation.quota_date.date():
-            quota.used_seconds_today = max(0, quota.used_seconds_today - seconds)
-        if quota.week_start and quota.week_start == reservation.week_start:
-            quota.used_seconds_week = max(0, quota.used_seconds_week - seconds)
-        if quota.month_start and quota.month_start == reservation.month_start:
-            quota.used_seconds_month = max(0, quota.used_seconds_month - seconds)
-
-    reservation.status = "released"
-    reservation.updated_at = datetime.utcnow()
-    return True
-
 def _require_video_access(db: Session, script_id: str, user: User) -> VideoScript:
     video = db.query(VideoScript).filter(VideoScript.id == script_id).first()
     is_admin = str(user.role or "").lower() == "admin"
@@ -105,416 +75,9 @@ def _require_video_access(db: Session, script_id: str, user: User) -> VideoScrip
 # WORKER 1 : GÉNÉRATION DE SCRIPT (6-10 min)
 # ============================================================
 
-async def _process_video_job(job_id: str):
-    """
-    Traite un job de génération en arrière-plan.
-
-    Pipeline :
-      1. Générer le script et les scènes via ia-service
-      2. Persister le VideoScript en base
-      3. Rendre les scènes, synthétiser la narration et assembler le MP4
-      4. Publier atomiquement le MP4, puis marquer le job READY
-      5. Générer la miniature dans un thread séparé
-
-    Le lecteur ne fait ensuite que servir le MP4 persistant.
-    """
-    from ....core.database import SessionLocal
-    import re
-
-    logger.critical(f"🚨🚨🚨 [VideoWorker] DÉMARRAGE POUR JOB {job_id} 🚨🚨🚨")
-
-    def _extract_class_name(code: str, fallback: str = "MainScene") -> str:
-        if not code:
-            return fallback
-        match = re.search(r'class\s+(\w+)\s*\(', code)
-        return match.group(1) if match else fallback
-
-    db = SessionLocal()
-    temporary_video_path = None
-    try:
-        # ------------------------------------------------------------
-        # Récupération du job
-        # ------------------------------------------------------------
-        job = db.query(VideoJob).filter_by(id=job_id).first()
-
-        if not job:
-            logger.critical(f"❌ [VideoWorker] Job {job_id} INTROUVABLE")
-            return
-
-        logger.critical(
-            f"✅ [VideoWorker] Job trouvé : {job.id} | "
-            f"status={job.status} | subject_id={job.subject_id}"
-        )
-
-        if job.status == JobStatusModel.CANCELLED:
-            logger.critical(f"🚫 [VideoWorker] Job {job_id} annulé")
-            return
-
-        # ------------------------------------------------------------
-        # ÉTAPE 1 : Génération du script via ia-service
-        # ------------------------------------------------------------
-        logger.critical(f"📝 [VideoWorker] ÉTAPE 1 : Appel ia-service...")
-
-        job.status = JobStatusModel.GENERATING_CODE
-        job.progress = 10
-        job.started_at = datetime.utcnow()
-        db.commit()
-
-        # A worker may restart after the script has already been saved. Reuse
-        # that immutable script instead of asking the model to generate it twice.
-        video_script = (
-            db.query(VideoScript).filter(VideoScript.id == job.script_id).first()
-            if job.script_id
-            else None
-        )
-
-        if video_script is not None and video_script.scenes:
-            enriched_scenes = video_script.scenes
-            script_data = {
-                "title": video_script.title,
-                "description": video_script.description,
-            }
-            total_duration = sum(
-                float(scene.get("estimated_duration", 60))
-                for scene in enriched_scenes
-            )
-            logger.info(
-                "Reprise du rendu pour le script existant %s (%s scènes).",
-                video_script.id,
-                len(enriched_scenes),
-            )
-        else:
-            requested_duration = int(job.estimated_duration_seconds or 180)
-            requested_scenes = max(1, min(15, (requested_duration + 59) // 60))
-            subject = (
-                db.query(Subject).filter(Subject.id == job.subject_id).first()
-                if job.subject_id is not None
-                else None
-            )
-
-            ia = IAServiceClient()
-            script_data = await ia.generate_script(
-                prompt=job.prompt_context,
-                duration_seconds=requested_duration,
-                n_scenes=requested_scenes,
-                subject=subject.name if subject else "Général",
-                level=job.level or "4ème",
-                language=job.language or "fr",
-            )
-
-            db.refresh(job)
-            if job.status == JobStatusModel.CANCELLED:
-                _release_quota_reservation(db, job_id)
-                db.commit()
-                logger.info("Job %s annulé pendant la génération du script.", job_id)
-                return
-
-            if not script_data or not script_data.get("scenes"):
-                logger.error("Le service pédagogique n'a pas retourné de scènes pour %s.", job_id)
-                job.status = JobStatusModel.FAILED
-                job.error_message = "Le service pédagogique n'a pas pu générer le script."
-                job.error_code = "IA_SERVICE_FAILED"
-                _release_quota_reservation(db, job_id)
-                db.commit()
-                return
-
-            scenes = script_data["scenes"]
-            logger.info("Script reçu pour %s : %s scènes.", job_id, len(scenes))
-            if len(scenes) > requested_scenes:
-                scenes = scenes[:requested_scenes]
-
-            enriched_scenes = []
-            for i, scene in enumerate(scenes):
-                manim_code = scene.get("manim_code", "")
-                class_name = (
-                    scene.get("class_name")
-                    or _extract_class_name(manim_code, f"Scene{i:02d}")
-                )
-                enriched_scenes.append({
-                    "id": scene.get("id", f"scene_{i+1}"),
-                    "order": scene.get("order", i + 1),
-                    "title": scene.get("title", f"Scène {i+1}"),
-                    "concept": scene.get("concept", job.prompt_context),
-                    "narration": scene.get("narration", ""),
-                    "manim_code": manim_code,
-                    "class_name": class_name,
-                    "estimated_duration": scene.get("estimated_duration", 60),
-                })
-
-            total_duration = sum(
-                float(scene.get("estimated_duration", 60))
-                for scene in enriched_scenes
-            )
-            if not enriched_scenes or total_duration <= 0:
-                raise RuntimeError("Le script pédagogique ne contient aucune scène valide.")
-            if total_duration > requested_duration + 2:
-                raise RuntimeError(
-                    "La durée du script dépasse la durée réservée au quota."
-                )
-
-            job.status = JobStatusModel.SYNTHESIZING
-            job.progress = 60
-            db.commit()
-
-            video_script = VideoScript(
-                created_by=job.user_id,
-                subject_id=job.subject_id,
-                title=script_data.get("title", job.prompt_context[:100]),
-                description=script_data.get("description"),
-                level=job.level or "4ème",
-                chapter="",
-                tags=[],
-                thumbnail_url=None,
-                thumbnail_prompt=None,
-                scenes=enriched_scenes,
-                scene_count=len(enriched_scenes),
-                estimated_duration_seconds=int(total_duration),
-                language=job.language or "fr",
-                is_validated=False,
-                is_generated=True,
-                version=1,
-            )
-            db.add(video_script)
-            db.flush()
-
-            # Persist the script reference in the same transaction as its row.
-            # A restarted worker can then resume rendering this exact script.
-            job.script_id = video_script.id
-            db.commit()
-            db.refresh(video_script)
-
-            logger.info(
-                "VideoScript %s persisté (%s scènes, %.0f secondes).",
-                video_script.id,
-                len(enriched_scenes),
-                total_duration,
-            )
-
-
-        logger.critical(
-            f"✅✅✅ [VideoWorker] VideoScript CRÉÉ : {video_script.id} "
-            f"({len(enriched_scenes)} scènes) ✅✅✅"
-        )
-
-        # ------------------------------------------------------------
-        # ÉTAPE 4 : RENDU MP4 AVANT READY
-        # ------------------------------------------------------------
-        # Le lecteur ne doit plus déclencher la synthèse vocale, Manim et
-        # FFmpeg. Le fichier temporaire est publié atomiquement uniquement
-        # après validation du rendu complet.
-        job.script_id = video_script.id
-        job.status = JobStatusModel.RENDERING
-        job.progress = 70
-        db.commit()
-
-        rendered_filename = StreamRenderer.cache_key(
-            video_script.id,
-            enriched_scenes,
-        )
-        final_video_path = VIDEO_STORAGE_DIR / rendered_filename
-
-        if not final_video_path.is_file() or final_video_path.stat().st_size <= 0:
-            temporary_video_path = VIDEO_STORAGE_DIR / (
-                f".{video_script.id}.{uuid.uuid4().hex}.part.mp4"
-            )
-            renderer = StreamRenderer()
-            render_success = await renderer.render_video_to_file(
-                script_id=video_script.id,
-                scenes=enriched_scenes,
-                output_path=str(temporary_video_path),
-                language=job.language or "fr",
-            )
-
-            if (
-                not render_success
-                or not temporary_video_path.is_file()
-                or temporary_video_path.stat().st_size <= 0
-            ):
-                raise RuntimeError(
-                    "Le rendu MP4 est incomplet ou n'a produit aucun fichier."
-                )
-
-            db.refresh(job)
-            if job.status == JobStatusModel.CANCELLED:
-                temporary_video_path.unlink(missing_ok=True)
-                temporary_video_path = None
-                _release_quota_reservation(db, job_id)
-                db.commit()
-                logger.info("Job %s annulé pendant le rendu multimédia.", job_id)
-                return
-
-            temporary_video_path.replace(final_video_path)
-            temporary_video_path = None
-        else:
-            logger.info(
-                "MP4 final déjà présent pour le script %s; reprise sans nouveau rendu.",
-                video_script.id,
-            )
-
-        logger.critical(
-            f"✅ [VideoWorker] MP4 prêt : {final_video_path} "
-            f"({final_video_path.stat().st_size} octets)"
-        )
-
-        # ------------------------------------------------------------
-        # ÉTAPE 5 : FINALISATION DU JOB
-        # ------------------------------------------------------------
-        logger.critical(f"🏁 [VideoWorker] ÉTAPE 5 : Finalisation...")
-
-        job.status = JobStatusModel.READY
-        job.progress = 100
-        job.completed_at = datetime.utcnow()
-        job.actual_duration_seconds = int(total_duration)
-        job.script_id = video_script.id
-        job.video_url = f"/videos/{video_script.id}/stream"
-
-        reservation = (
-            db.query(VideoQuotaReservation)
-            .filter(VideoQuotaReservation.job_id == job_id)
-            .with_for_update()
-            .first()
-        )
-        if reservation is not None and reservation.status == "reserved":
-            reservation.status = "consumed"
-            reservation.updated_at = datetime.utcnow()
-
-        db.commit()
-
-        logger.critical(
-            f"✅✅✅ [VideoWorker] JOB {job_id} TERMINÉ → script {video_script.id} ✅✅✅"
-        )
-
-        # La miniature est non bloquante pour l'état READY, mais reste
-        # traitée par le worker durable (pas par un thread daemon jetable).
-        await _generate_thumbnail_for_script(video_script.id)
-
-    except Exception as e:
-        # Une erreur SQLAlchemy laisse la session en état failed jusqu'au
-        # rollback. Sans cela, le job peut rester bloqué sur SYNTHESIZING.
-        db.rollback()
-        if temporary_video_path is not None:
-            try:
-                temporary_video_path.unlink(missing_ok=True)
-            except OSError:
-                logger.warning(
-                    "Impossible de supprimer le MP4 temporaire %s",
-                    temporary_video_path,
-                )
-        logger.critical(
-            f"❌❌❌ [VideoWorker] ERREUR JOB {job_id} : "
-            f"{type(e).__name__}: {e} ❌❌❌"
-        )
-        logger.critical(f"📋 [VideoWorker] Traceback :\n{traceback.format_exc()}")
-        try:
-            job = db.query(VideoJob).filter_by(id=job_id).first()
-            if job:
-                if job.status != JobStatusModel.CANCELLED:
-                    job.status = JobStatusModel.FAILED
-                    job.error_message = str(e)[:500]
-                    job.error_code = "WORKER_ERROR"
-                _release_quota_reservation(db, job_id)
-                db.commit()
-        except Exception:
-            db.rollback()
-            logger.exception("Impossible de finaliser l'échec/annulation du job %s", job_id)
-    finally:
-        db.close()
-        logger.critical(f"🔚 [VideoWorker] Fin pour job {job_id}")
-
-
 # ============================================================
 # WORKER 2 : GÉNÉRATION DE MINIATURE (10-20s)
 # ============================================================
-
-async def _generate_thumbnail_for_script(script_id: str):
-    """
-    Génère la miniature d'un VideoScript en arrière-plan.
-
-    ⚠️ Cette fonction est INDÉPENDANTE du pipeline vidéo.
-    Elle est appelée APRÈS que le job soit marqué READY.
-    """
-    from ....core.database import SessionLocal
-    from ....core.paths import THUMBNAILS_DIR
-
-    logger.critical(
-        f"🖼️🖼️🖼️ [ThumbnailWorker] DÉMARRAGE POUR SCRIPT {script_id} 🖼️🖼️🖼️"
-    )
-
-    db = SessionLocal()
-    try:
-        # 1. Récupérer le VideoScript
-        script = db.query(VideoScript).filter(
-            VideoScript.id == script_id
-        ).first()
-
-        if not script:
-            logger.error(f"❌ [ThumbnailWorker] Script {script_id} introuvable")
-            return
-
-        logger.critical(
-            f"✅ [ThumbnailWorker] Script trouvé : {script.title}"
-        )
-
-        # 2. Récupérer la matière
-        subject_name = "Général"
-        if script.subject_id:
-            subject_obj = db.query(Subject).filter(
-                Subject.id == script.subject_id
-            ).first()
-            if subject_obj:
-                subject_name = subject_obj.name
-
-        logger.critical(
-            f"📚 [ThumbnailWorker] Matière : {subject_name}"
-        )
-
-        # 3. Préparer le chemin (ABSOLU)
-        thumbnail_filename = f"{script_id}.png"
-        thumbnail_path = THUMBNAILS_DIR / thumbnail_filename
-
-        logger.critical(f"📁 [ThumbnailWorker] Chemin : {thumbnail_path}")
-
-        # 4. Appeler ia-service
-        logger.critical(f"🖼️ [ThumbnailWorker] Appel ia-service...")
-
-        ia = IAServiceClient()
-        thumbnail_bytes = await ia.generate_thumbnail(
-            title=script.title,
-            subject=subject_name,
-            concept=script.title,
-        )
-
-        if not thumbnail_bytes:
-            logger.warning(
-                f"⚠️ [ThumbnailWorker] ia-service n'a pas retourné d'image"
-            )
-            return
-
-        # 5. Sauvegarder le fichier
-        thumbnail_path.write_bytes(thumbnail_bytes)
-
-        logger.critical(
-            f"💾 [ThumbnailWorker] Fichier écrit : {thumbnail_path} "
-            f"({len(thumbnail_bytes)} octets)"
-        )
-
-        # 6. Mettre à jour le VideoScript
-        script.thumbnail_url = f"/uploads/thumbnails/{thumbnail_filename}"
-        db.commit()
-
-        logger.critical(
-            f"✅✅✅ [ThumbnailWorker] Miniature créée : {thumbnail_path} ✅✅✅"
-        )
-
-    except Exception as e:
-        logger.exception(
-            f"❌ [ThumbnailWorker] Erreur pour script {script_id}: "
-            f"{type(e).__name__}: {e}"
-        )
-    finally:
-        db.close()
-        logger.critical(f"🔚 [ThumbnailWorker] Fin pour script {script_id}")
-
 
 # ============================================================
 # VIDÉOS EN COURS
@@ -895,7 +458,7 @@ async def regenerate_thumbnail(
 
     # L'exécution est attendue afin qu'aucun thread daemon ne soit perdu
     # lors d'un redémarrage du serveur. Le média principal reste déjà READY.
-    await _generate_thumbnail_for_script(script_id)
+    await generate_thumbnail_for_script(script_id)
     return {"message": "Traitement de la miniature terminé"}
 
 
@@ -979,7 +542,7 @@ async def cancel_job(
 
     job.status = JobStatusModel.CANCELLED
     job.error_message = "Génération annulée par l'utilisateur."
-    _release_quota_reservation(db, job_id)
+    release_quota_reservation(db, job_id)
     db.commit()
 
     return {"message": "Annulation demandée. Le worker arrêtera le traitement à la prochaine étape.", "status": job.status.value}
