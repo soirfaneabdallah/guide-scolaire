@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
@@ -93,23 +95,32 @@ class ExercicesProvider extends ChangeNotifier {
     }
   }
 
+  static String createSubmissionKey() {
+    final random = Random.secure();
+    final bytes = List<int>.generate(16, (_) => random.nextInt(256));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    final hex = bytes.map((value) => value.toRadixString(16).padLeft(2, '0')).join();
+    return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
+  }
+
   Future<ExerciseAttemptResult> submitAnswer({
     required String exerciseId,
     required String answer,
+    String? submissionKey,
   }) async {
     final trimmed = answer.trim();
     if (trimmed.isEmpty) {
       throw ArgumentError('Saisissez une réponse avant de valider.');
     }
 
-    final timestamp = DateTime.now().microsecondsSinceEpoch.toRadixString(16).padLeft(12, '0');
-    final submissionKey = '${timestamp.substring(timestamp.length - 8)}-0000-4000-8000-$timestamp';
+    final idempotencyKey = submissionKey ?? createSubmissionKey();
 
     final response = await _apiClient.post(
       '/exercises/$exerciseId/attempts',
       data: {
         'answer': trimmed,
-        'submission_key': submissionKey,
+        'submission_key': idempotencyKey,
       },
     );
     if (response.data is! Map) {
