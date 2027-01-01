@@ -1,12 +1,19 @@
-"""Add durable reservation records for asynchronous video generation.
+"""Bootstrap application tables for existing and new databases.
 
 Revision ID: 20270101_0001
 Revises:
 Create Date: 2027-01-01
+
+This first migration is deliberately additive and idempotent. It creates any
+missing tables from the application's current SQLAlchemy metadata without
+dropping or rewriting existing tables. Later revisions add explicit changes
+to already-existing tables.
 """
 
 from alembic import op
-import sqlalchemy as sa
+
+from app.core.database import Base
+from app import models  # noqa: F401 - register all metadata before create_all
 
 
 revision = "20270101_0001"
@@ -16,77 +23,14 @@ depends_on = None
 
 
 def upgrade() -> None:
+    """Create missing application tables without disturbing existing data."""
     bind = op.get_bind()
-    if sa.inspect(bind).has_table("video_quota_reservations"):
-        # Local development may already have created this table through
-        # SQLAlchemy metadata before Alembic was initialized.
-        return
-
-    op.create_table(
-        "video_quota_reservations",
-        sa.Column("id", sa.Integer(), primary_key=True, nullable=False),
-        sa.Column("job_id", sa.String(length=36), nullable=False),
-        sa.Column("user_id", sa.Integer(), nullable=False),
-        sa.Column("reserved_seconds", sa.Integer(), nullable=False),
-        sa.Column("idempotency_key", sa.String(length=128), nullable=True),
-        sa.Column("status", sa.String(length=20), nullable=False, server_default="reserved"),
-        sa.Column("quota_date", sa.DateTime(), nullable=False),
-        sa.Column("week_start", sa.DateTime(), nullable=False),
-        sa.Column("month_start", sa.DateTime(), nullable=False),
-        sa.Column("created_at", sa.DateTime(), nullable=False),
-        sa.Column("updated_at", sa.DateTime(), nullable=False),
-        sa.ForeignKeyConstraint(
-            ["job_id"],
-            ["video_jobs.id"],
-            name="fk_video_quota_reservations_job_id",
-            ondelete="CASCADE",
-        ),
-        sa.ForeignKeyConstraint(
-            ["user_id"],
-            ["users.id"],
-            name="fk_video_quota_reservations_user_id",
-        ),
-        sa.UniqueConstraint(
-            "job_id",
-            name="uq_video_quota_reservation_job",
-        ),
-        sa.UniqueConstraint(
-            "user_id",
-            "idempotency_key",
-            name="uq_video_quota_reservation_idempotency",
-        ),
-    )
-    op.create_index(
-        "ix_video_quota_reservations_job_id",
-        "video_quota_reservations",
-        ["job_id"],
-    )
-    op.create_index(
-        "ix_video_quota_reservations_user_id",
-        "video_quota_reservations",
-        ["user_id"],
-    )
-    op.create_index(
-        "ix_video_quota_reservations_status",
-        "video_quota_reservations",
-        ["status"],
-    )
+    Base.metadata.create_all(bind=bind, checkfirst=True)
 
 
 def downgrade() -> None:
-    bind = op.get_bind()
-    if not sa.inspect(bind).has_table("video_quota_reservations"):
-        return
-    op.drop_index(
-        "ix_video_quota_reservations_status",
-        table_name="video_quota_reservations",
-    )
-    op.drop_index(
-        "ix_video_quota_reservations_user_id",
-        table_name="video_quota_reservations",
-    )
-    op.drop_index(
-        "ix_video_quota_reservations_job_id",
-        table_name="video_quota_reservations",
-    )
-    op.drop_table("video_quota_reservations")
+    """Do not drop the application schema from a populated school platform."""
+    # This is a baseline bootstrap revision. A destructive drop_all() here
+    # could erase student accounts, courses, reports, and learning progress.
+    # Schema rollbacks must be implemented as explicit, reviewed migrations.
+    pass
