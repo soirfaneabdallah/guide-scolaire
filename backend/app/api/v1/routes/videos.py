@@ -253,6 +253,7 @@ async def _process_video_job(job_id: str):
             script_id=video_script.id,
             scenes=enriched_scenes,
             output_path=str(temporary_video_path),
+            language=job.language or "fr",
         )
 
         if (
@@ -959,6 +960,7 @@ async def stream_video(
                         script_id=script_id,
                         scenes=scenes,
                         output_path=str(temporary_path),
+                        language=video.language or "fr",
                     )
                     if (
                         not success
