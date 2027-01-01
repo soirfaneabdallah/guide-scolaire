@@ -79,9 +79,11 @@ def _validate_answer_configuration(payload: ExerciseCreate) -> None:
         if not expected:
             raise HTTPException(status_code=422, detail="La réponse numérique attendue est obligatoire.")
         try:
-            Decimal(expected.replace(",", "."))
+            parsed_expected = Decimal(expected.replace(",", "."))
         except InvalidOperation as exc:
             raise HTTPException(status_code=422, detail="La réponse attendue doit être numérique.") from exc
+        if not parsed_expected.is_finite():
+            raise HTTPException(status_code=422, detail="La réponse attendue doit être un nombre fini.")
     elif payload.answer_type == "short_text":
         if not expected and not payload.accepted_answers:
             raise HTTPException(status_code=422, detail="Une réponse attendue ou une variante acceptée est obligatoire.")
@@ -178,12 +180,28 @@ def list_exercises(
                 ExerciseAttempt.exercise_id,
                 func.count(ExerciseAttempt.id),
                 func.max(case((ExerciseAttempt.is_correct.is_(True), 1), else_=0)),
-                func.max(ExerciseAttempt.score_percent),
             )
             .filter(ExerciseAttempt.user_id == current_user.id, ExerciseAttempt.exercise_id.in_(ids))
             .group_by(ExerciseAttempt.exercise_id).all()
         )
-        stats = {exercise_id: (int(count), bool(mastered), score) for exercise_id, count, mastered, score in rows}
+        stats = {
+            exercise_id: (int(count), bool(mastered), None)
+            for exercise_id, count, mastered in rows
+        }
+        latest_scores = (
+            db.query(ExerciseAttempt.exercise_id, ExerciseAttempt.score_percent)
+            .filter(
+                ExerciseAttempt.user_id == current_user.id,
+                ExerciseAttempt.exercise_id.in_(ids),
+                ExerciseAttempt.score_percent.is_not(None),
+            )
+            .order_by(ExerciseAttempt.submitted_at.desc())
+            .all()
+        )
+        for exercise_id, score in latest_scores:
+            count, mastered, latest = stats[exercise_id]
+            if latest is None:
+                stats[exercise_id] = (count, mastered, float(score) if score is not None else None)
 
     items = []
     for exercise in exercises:
@@ -203,6 +221,10 @@ def get_my_exercise_progress(
         ExerciseAttempt.user_id == current_user.id,
         ExerciseAttempt.is_correct.is_(True),
     ).scalar() or 0
+    graded = db.query(func.count(ExerciseAttempt.id)).filter(
+        ExerciseAttempt.user_id == current_user.id,
+        ExerciseAttempt.is_correct.is_not(None),
+    ).scalar() or 0
     pending = db.query(func.count(ExerciseAttempt.id)).filter(
         ExerciseAttempt.user_id == current_user.id,
         ExerciseAttempt.status == "review_required",
@@ -216,7 +238,7 @@ def get_my_exercise_progress(
         "correct_attempts": int(correct),
         "pending_reviews": int(pending),
         "mastered_exercises": int(mastered),
-        "accuracy_percent": round(100 * correct / total, 1) if total else 0.0,
+        "accuracy_percent": round(100 * correct / graded, 1) if graded else 0.0,
     }
 
 
