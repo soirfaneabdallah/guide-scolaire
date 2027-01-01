@@ -82,13 +82,30 @@ class UserQuota(Base):
 
     @property
     def remaining_seconds(self) -> int:
-        """Temps restant aujourd'hui"""
+        """Remaining allowance across all configured quota periods."""
         self.reset_if_needed()
-        return max(0, self.daily_limit_seconds - self.used_seconds_today)
-    
+        remaining = [
+            max(0, int(self.daily_limit_seconds or 0) - int(self.used_seconds_today or 0))
+        ]
+        if self.weekly_limit_seconds is not None:
+            remaining.append(
+                max(
+                    0,
+                    int(self.weekly_limit_seconds) - int(self.used_seconds_week or 0),
+                )
+            )
+        if self.monthly_limit_seconds is not None:
+            remaining.append(
+                max(
+                    0,
+                    int(self.monthly_limit_seconds) - int(self.used_seconds_month or 0),
+                )
+            )
+        return min(remaining)
+
     @property
     def can_generate(self) -> bool:
-        """Peut-on generer une video ?"""
+        """Can the learner reserve at least one second of video?"""
         return self.remaining_seconds > 0
     
     @property
@@ -112,7 +129,11 @@ class UserQuota(Base):
             "tier": self.tier,
             "daily_limit_seconds": self.daily_limit_seconds,
             "daily_limit_minutes": round(self.daily_limit_seconds / 60, 1),
+            "weekly_limit_seconds": self.weekly_limit_seconds,
+            "monthly_limit_seconds": self.monthly_limit_seconds,
             "used_seconds_today": self.used_seconds_today,
+            "used_seconds_week": self.used_seconds_week,
+            "used_seconds_month": self.used_seconds_month,
             "used_minutes_today": round(self.used_seconds_today / 60, 1),
             "remaining_seconds": self.remaining_seconds,
             "remaining_minutes": round(self.remaining_seconds / 60, 1),
