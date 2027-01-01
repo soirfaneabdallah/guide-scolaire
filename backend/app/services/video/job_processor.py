@@ -30,6 +30,36 @@ class VideoJobCancelled(RuntimeError):
     """Raised when a durable video job is cancelled between render stages."""
 
 
+def discard_unpublished_script(db: Session, job_id: str) -> bool:
+    """Remove the private, unvalidated script belonging to a cancelled job."""
+    job = (
+        db.query(VideoJob)
+        .filter(VideoJob.id == job_id)
+        .with_for_update()
+        .first()
+    )
+    if job is None or not job.script_id:
+        return False
+
+    script = (
+        db.query(VideoScript)
+        .filter(
+            VideoScript.id == job.script_id,
+            VideoScript.created_by == job.user_id,
+            VideoScript.is_validated.is_(False),
+        )
+        .with_for_update()
+        .first()
+    )
+    if script is None:
+        return False
+
+    job.script_id = None
+    db.flush()
+    db.delete(script)
+    return True
+
+
 def release_quota_reservation(db: Session, job_id: str) -> bool:
     """Release a pending quota reservation once, using its original quota periods."""
     reservation = (
@@ -183,13 +213,9 @@ async def process_video_job(job_id: str):
                 return
 
             if not script_data or not script_data.get("scenes"):
-                logger.error("Le service pédagogique n'a pas retourné de scènes pour %s.", job_id)
-                job.status = JobStatusModel.FAILED
-                job.error_message = "Le service pédagogique n'a pas pu générer le script."
-                job.error_code = "IA_SERVICE_FAILED"
-                release_quota_reservation(db, job_id)
-                db.commit()
-                return
+                raise RuntimeError(
+                    "Le service pédagogique n'a pas retourné de scènes exploitables."
+                )
 
             scenes = script_data["scenes"]
             logger.info("Script reçu pour %s : %s scènes.", job_id, len(scenes))
@@ -226,9 +252,31 @@ async def process_video_job(job_id: str):
                     "La durée du script dépasse la durée réservée au quota."
                 )
 
-            job.status = JobStatusModel.SYNTHESIZING
-            job.progress = 60
+            # Atomically enter script persistence; cancellation must win
+            # even if it races with completion of the LLM response.
+            synthesizing_at = datetime.utcnow()
+            synthesis_claimed = (
+                db.query(VideoJob)
+                .filter(
+                    VideoJob.id == job_id,
+                    VideoJob.status != JobStatusModel.CANCELLED,
+                )
+                .update(
+                    {
+                        VideoJob.status: JobStatusModel.SYNTHESIZING,
+                        VideoJob.progress: 60,
+                        VideoJob.updated_at: synthesizing_at,
+                    },
+                    synchronize_session=False,
+                )
+            )
             db.commit()
+            db.refresh(job)
+            if synthesis_claimed != 1 or job.status == JobStatusModel.CANCELLED:
+                release_quota_reservation(db, job_id)
+                db.commit()
+                logger.info("Job %s annulé avant la persistance du script.", job_id)
+                return
 
             video_script = VideoScript(
                 created_by=job.user_id,
@@ -297,6 +345,7 @@ async def process_video_job(job_id: str):
         db.commit()
         db.refresh(job)
         if render_claimed != 1 or job.status == JobStatusModel.CANCELLED:
+            discard_unpublished_script(db, job_id)
             release_quota_reservation(db, job_id)
             db.commit()
             logger.info("Job %s annulé avant le rendu multimédia.", job_id)
@@ -357,6 +406,7 @@ async def process_video_job(job_id: str):
             if job.status == JobStatusModel.CANCELLED:
                 temporary_video_path.unlink(missing_ok=True)
                 temporary_video_path = None
+                discard_unpublished_script(db, job_id)
                 release_quota_reservation(db, job_id)
                 db.commit()
                 logger.info("Job %s annulé pendant le rendu multimédia.", job_id)
@@ -400,6 +450,11 @@ async def process_video_job(job_id: str):
         if finalized != 1:
             db.rollback()
             db.refresh(job)
+            try:
+                final_video_path.unlink(missing_ok=True)
+            except OSError:
+                logger.warning("Impossible de supprimer le MP4 du job annulé %s.", job_id)
+            discard_unpublished_script(db, job_id)
             release_quota_reservation(db, job_id)
             db.commit()
             logger.info("Job %s annulé avant la finalisation.", job_id)
@@ -433,6 +488,7 @@ async def process_video_job(job_id: str):
                 temporary_video_path.unlink(missing_ok=True)
             except OSError:
                 logger.warning("Impossible de supprimer le MP4 temporaire %s", temporary_video_path)
+        discard_unpublished_script(db, job_id)
         release_quota_reservation(db, job_id)
         db.commit()
         logger.info("Job vidéo %s annulé pendant la préparation.", job_id)
@@ -454,13 +510,45 @@ async def process_video_job(job_id: str):
         )
         logger.critical(f"📋 [VideoWorker] Traceback :\n{traceback.format_exc()}")
         try:
-            job = db.query(VideoJob).filter_by(id=job_id).first()
+            job = (
+                db.query(VideoJob)
+                .filter_by(id=job_id)
+                .with_for_update()
+                .first()
+            )
             if job:
-                if job.status != JobStatusModel.CANCELLED:
-                    job.status = JobStatusModel.FAILED
-                    job.error_message = str(e)[:500]
-                    job.error_code = "WORKER_ERROR"
-                release_quota_reservation(db, job_id)
+                if job.status == JobStatusModel.CANCELLED:
+                    discard_unpublished_script(db, job_id)
+                    release_quota_reservation(db, job_id)
+                else:
+                    max_retries = (
+                        job.max_retries
+                        if job.max_retries is not None
+                        else 0
+                    )
+                    retries = int(job.error_retries or 0)
+                    if retries < max_retries:
+                        job.error_retries = retries + 1
+                        job.status = JobStatusModel.PENDING
+                        job.progress = 0
+                        job.error_code = "WORKER_RETRY"
+                        job.error_message = (
+                            f"Incident temporaire : {str(e)[:300]}. "
+                            f"Nouvelle tentative {job.error_retries}/{max_retries} programmée."
+                        )
+                        job.updated_at = datetime.utcnow()
+                        logger.warning(
+                            "Job %s remis en file (%s/%s).",
+                            job_id,
+                            job.error_retries,
+                            max_retries,
+                        )
+                    else:
+                        job.status = JobStatusModel.FAILED
+                        job.error_message = str(e)[:500]
+                        job.error_code = "WORKER_ERROR"
+                        job.updated_at = datetime.utcnow()
+                        release_quota_reservation(db, job_id)
                 db.commit()
         except Exception:
             db.rollback()
