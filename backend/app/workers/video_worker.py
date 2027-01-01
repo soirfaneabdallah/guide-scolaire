@@ -170,17 +170,14 @@ async def _heartbeat(job_id: str, interval_seconds: int) -> None:
 
 
 async def run_worker() -> None:
-    poll_seconds = max(1, int(os.getenv("VIDEO_WORKER_POLL_SECONDS", "3")))
-    heartbeat_seconds = max(10, int(os.getenv("VIDEO_WORKER_HEARTBEAT_SECONDS", "30")))
+    poll_seconds = max(1, int(settings.VIDEO_WORKER_POLL_SECONDS))
+    heartbeat_seconds = max(10, int(settings.VIDEO_WORKER_HEARTBEAT_SECONDS))
     stale_seconds = max(
         heartbeat_seconds * 3,
-        int(os.getenv("VIDEO_WORKER_STALE_SECONDS", "900")),
+        int(settings.VIDEO_WORKER_STALE_SECONDS),
     )
 
-    # Register metadata and create the newly introduced reservation table on
-    # existing local databases. Production changes should also be applied by
-    # the Alembic migration workflow.
-    Base.metadata.create_all(bind=engine)
+    # Database schema is provisioned by Alembic before API/worker startup.
 
     logger.info(
         "Worker vidéo démarré (poll=%ss, heartbeat=%ss, lease=%ss).",
