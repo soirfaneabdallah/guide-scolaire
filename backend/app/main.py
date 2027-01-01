@@ -8,6 +8,8 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import text
+import httpx
 
 from .core.config import settings
 from .core.security_middleware import SecurityHeadersAndRateLimitMiddleware
@@ -224,4 +226,63 @@ def root():
 
 @app.get("/health")
 def health():
-    return {"status": "ok"}
+    """Liveness probe: confirms only that the API process is alive."""
+    return {"status": "ok", "service": settings.APP_NAME}
+
+
+@app.get("/ready")
+async def ready():
+    """Readiness probe for database, persistent media storage and tutor service."""
+    checks = {
+        "database": "not_checked",
+        "media_storage": "not_checked",
+        "ai_service": "not_checked",
+    }
+    errors = {}
+
+    db = SessionLocal()
+    try:
+        db.execute(text("SELECT 1"))
+        checks["database"] = "ok"
+    except Exception as exc:
+        checks["database"] = "error"
+        errors["database"] = type(exc).__name__
+    finally:
+        db.close()
+
+    try:
+        UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+        from .core.paths import VIDEO_STORAGE_DIR
+        VIDEO_STORAGE_DIR.mkdir(parents=True, exist_ok=True)
+        probe = VIDEO_STORAGE_DIR / ".readiness-probe"
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink(missing_ok=True)
+        checks["media_storage"] = "ok"
+    except Exception as exc:
+        checks["media_storage"] = "error"
+        errors["media_storage"] = type(exc).__name__
+
+    try:
+        timeout = httpx.Timeout(5.0, connect=2.0)
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            response = await client.get(
+                f"{settings.IA_SERVICE_URL.rstrip('/')}/ready"
+            )
+            response.raise_for_status()
+        checks["ai_service"] = "ok"
+    except Exception as exc:
+        checks["ai_service"] = "error"
+        errors["ai_service"] = type(exc).__name__
+
+    if not all(value == "ok" for value in checks.values()):
+        from fastapi import HTTPException
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "status": "not_ready",
+                "checks": checks,
+                "errors": errors,
+            },
+        )
+
+    return {"status": "ready", "checks": checks}
