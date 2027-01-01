@@ -28,15 +28,18 @@ class Exercise(Base):
     __table_args__ = (
         Index("ix_exercises_visibility", "status", "subject_id", "level"),
         Index("ix_exercises_owner", "created_by", "status"),
+        Index("ix_exercises_chapter", "chapter_id", "level"),
     )
 
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     subject_id = Column(Integer, ForeignKey("subjects.id"), nullable=False, index=True)
+    chapter_id = Column(Integer, ForeignKey("chapters.id"), nullable=True, index=True)
     created_by = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
 
     title = Column(String(180), nullable=False)
     description = Column(Text, nullable=False, default="")
     question = Column(Text, nullable=False)
+    learning_objective = Column(Text, nullable=False, default="")
     level = Column(String(50), nullable=False, index=True)
     difficulty = Column(String(16), nullable=False, default="medium")
     answer_type = Column(String(24), nullable=False, default="short_text")
@@ -55,6 +58,7 @@ class Exercise(Base):
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 
     subject = relationship("Subject")
+    chapter = relationship("Chapter")
     creator = relationship("User", foreign_keys=[created_by])
     attempts = relationship(
         "ExerciseAttempt",
