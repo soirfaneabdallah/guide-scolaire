@@ -6,7 +6,6 @@ import '../models/book.dart';
 import '../models/book_comment.dart';
 import '../providers/library_provider.dart';
 import '../../../core/constants/app_colors.dart';
-import '../../../core/config/environment.dart';
 
 class BookDetailScreen extends StatefulWidget {
   const BookDetailScreen({
@@ -904,9 +903,12 @@ class _BookDetailScreenState extends State<BookDetailScreen>
 
       // Les fichiers peuvent être enregistrés avec une URL absolue ou
       // un chemin relatif renvoyé par l'API.
-      final uri = parsedUri.hasScheme
-          ? parsedUri
-          : Uri.parse(EnvironmentConfig.baseUrl).resolveUri(parsedUri);
+      final apiClient = widget.provider.apiClient;
+      if (apiClient == null) {
+        _showMessage('Le service de documents n’est pas configuré.', isError: true);
+        return;
+      }
+      final uri = apiClient.resolveServerUri(rawUrl);
 
       if (uri.scheme != 'http' && uri.scheme != 'https') {
         _showMessage('Adresse du document non prise en charge.', isError: true);
