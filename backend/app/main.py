@@ -56,8 +56,17 @@ if settings.ENVIRONMENT.lower() == "production":
 os.makedirs("uploads/covers", exist_ok=True)
 os.makedirs("uploads/pdfs", exist_ok=True)
 
-# Création des tables en base de données
-Base.metadata.create_all(bind=engine)
+# En développement local, création des tables manquantes pour faciliter le
+# premier lancement. En production, le schéma est exclusivement géré par Alembic.
+if settings.ENVIRONMENT.lower() == "production" and settings.AUTO_CREATE_SCHEMA:
+    raise RuntimeError(
+        "AUTO_CREATE_SCHEMA doit être désactivé en production. "
+        "Exécutez 'alembic upgrade head' avant de démarrer l'API."
+    )
+if settings.AUTO_CREATE_SCHEMA:
+    Base.metadata.create_all(bind=engine)
+else:
+    logger.info("Création automatique du schéma désactivée; Alembic gère la base.")
 
 
 # ============================================================
