@@ -34,6 +34,8 @@ if settings.ENVIRONMENT.lower() == "production":
         raise RuntimeError("BASE_URL doit utiliser HTTPS en production.")
     if len(settings.SECRET_KEY) < 32 or settings.SECRET_KEY == "DEV_ONLY_CHANGE_ME_WITH_A_RANDOM_SECRET":
         raise RuntimeError("SECRET_KEY doit être une valeur aléatoire d'au moins 32 caractères en production.")
+    if len(settings.IA_SERVICE_INTERNAL_TOKEN) < 32:
+        raise RuntimeError("IA_SERVICE_INTERNAL_TOKEN doit contenir au moins 32 caractères en production.")
     if "*" in settings.ALLOWED_ORIGINS:
         raise RuntimeError("ALLOWED_ORIGINS ne doit pas contenir '*' en production.")
     if settings.ALGORITHM != "HS256":
