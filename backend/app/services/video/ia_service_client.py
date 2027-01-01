@@ -8,7 +8,8 @@ from typing import Optional
 from ...core.config import settings
 import httpx
 
-logger = logging.getLogger(__name__)\nINTERNAL_IA_HEADERS = {\"X-IA-Service-Token\": settings.IA_SERVICE_INTERNAL_TOKEN}
+logger = logging.getLogger(__name__)
+INTERNAL_IA_HEADERS = {"X-IA-Service-Token": settings.IA_SERVICE_INTERNAL_TOKEN}
 
 
 class IAServiceClient:
