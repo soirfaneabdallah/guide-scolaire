@@ -371,84 +371,110 @@ class AnalyzeTopicRequest(BaseModel):
 
 @router.post("/analyze-topic")
 async def analyze_topic(request: AnalyzeTopicRequest):
-        """
-        Analyse un sujet pour préparer la génération de vidéo.
-        """
-        logger.info(f"🧠 [Analyze] Sujet : {request.topic[:80]}")
+    """Analyse le sujet pour préparer des questions de clarification pertinentes."""
+    topic = request.topic.strip()
+    if len(topic) < 3:
+        raise HTTPException(status_code=422, detail="Le sujet est trop court.")
 
-        system = """Tu es un expert pédagogique.
+    system = """Tu es un conseiller pédagogique pour le système scolaire comorien.
+Analyse le sujet, détermine la matière et la notion principale, puis propose
+des questions de clarification utiles avant la préparation d'un cours.
 
-    Analyse ce sujet et réponds UNIQUEMENT en JSON valide :
+Réponds uniquement avec un JSON valide contenant :
+{
+  "subject": "Matière",
+  "notion": "Notion précise",
+  "concepts": ["Concept clé 1", "Concept clé 2"],
+  "questions": [
     {
-    "subject": "<matière>",
-    "notion": "<notion précise>",
-    "concepts": ["<concept 1>", "<concept 2>", ...],
-    "questions": [
-        {
-        "id": "aspect",
-        "question": "Quel aspect veux-tu approfondir ?",
-        "options": ["Démonstration", "Applications pratiques", "Exercices"],
-        "default_index": 1
-        },
-        {
-        "id": "style",
-        "question": "Tu préfères :",
-        "options": ["Des exemples concrets", "Des formules"],
-        "default_index": 0
-        },
-        {
-        "id": "experience",
-        "question": "As-tu déjà vu ce sujet ?",
-        "options": ["Non, jamais", "Oui, mais je n'ai pas compris", "Oui, je veux réviser"],
-        "default_index": 1
-        }
-    ]
+      "id": "aspect",
+      "question": "Quel aspect veux-tu travailler ?",
+      "options": ["Définition", "Démonstration", "Exercices"],
+      "default_index": 0
     }
+  ]
+}
 
-    N'invente pas d'options farfelues. Les options doivent être :
-    - Adaptées au sujet
-    - Pertinentes pour un élève comorien de {level}
-    - Courtes (max 40 caractères)"""
-
-        user = f"Sujet : {request.topic}\nNiveau : {request.level}"
-
-        llm = OllamaClient()
-        response = await llm.complete(
-            system=system,
-            user=user,
-            max_tokens=800,
+Les questions doivent être adaptées au niveau indiqué. Ne suppose pas qu'un
+élève maîtrise déjà les prérequis. Propose au maximum trois questions, avec
+deux à cinq options courtes par question. N'invente pas de référence officielle.
+"""
+    user = f"Sujet : {topic}\nNiveau scolaire : {request.level}"
+    response = await OllamaClient().complete(
+        system=system,
+        user=user,
+        max_tokens=700,
+        temperature=0.2,
+    )
+    if not response:
+        raise HTTPException(
+            status_code=503,
+            detail="L'analyse pédagogique est momentanément indisponible.",
         )
 
-        if not response:
-            # Fallback générique
-            return {
-                "subject": "Général",
-                "notion": request.topic,
-                "concepts": [],
-                "questions": [
-                    {
-                        "id": "aspect",
-                        "question": "Quel aspect veux-tu approfondir ?",
-                        "options": ["Définition", "Exemples", "Exercices"],
-                        "default_index": 1,
-                    },
-                ],
-            }
+    import json
+    import re
 
-        # Extraire le JSON
-        import json
-        import re
-        match = re.search(r'\{.*\}', response, re.DOTALL)
-        if match:
-            try:
-                return json.loads(match.group(0))
-            except Exception as e:
-                logger.error(f"❌ JSON invalide: {e}")
+    match = re.search(r"\{.*\}", response, re.DOTALL)
+    if not match:
+        raise HTTPException(
+            status_code=502,
+            detail="Le modèle n'a pas retourné de données d'analyse structurées.",
+        )
+    try:
+        data = json.loads(match.group(0))
+    except json.JSONDecodeError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail="La réponse d'analyse du modèle est un JSON invalide.",
+        ) from exc
 
-        # Fallback
-        return {
-            "subject": "Général",
-            "notion": request.topic,
-            "concepts": [],
-            "questions": [],
-        }
+    questions = data.get("questions")
+    concepts = data.get("concepts")
+    if not isinstance(questions, list) or not isinstance(concepts, list):
+        raise HTTPException(
+            status_code=502,
+            detail="Les questions ou concepts de l'analyse sont invalides.",
+        )
+
+    cleaned_questions = []
+    for index, item in enumerate(questions[:3]):
+        if not isinstance(item, dict):
+            continue
+        options = item.get("options")
+        if not isinstance(options, list):
+            continue
+        clean_options = [
+            str(option).strip()[:60]
+            for option in options[:5]
+            if str(option).strip()
+        ]
+        question_text = str(item.get("question") or "").strip()
+        if not question_text or len(clean_options) < 2:
+            continue
+        default_index = item.get("default_index", 0)
+        if not isinstance(default_index, int) or not 0 <= default_index < len(clean_options):
+            default_index = 0
+        cleaned_questions.append({
+            "id": str(item.get("id") or f"question_{index+1}")[:40],
+            "question": question_text[:240],
+            "options": clean_options,
+            "default_index": default_index,
+        })
+
+    if not cleaned_questions:
+        raise HTTPException(
+            status_code=502,
+            detail="L'analyse ne contient aucune question de clarification exploitable.",
+        )
+
+    return {
+        "subject": str(data.get("subject") or "Général")[:100],
+        "notion": str(data.get("notion") or topic)[:300],
+        "concepts": [
+            str(value).strip()[:200]
+            for value in concepts[:8]
+            if isinstance(value, str) and value.strip()
+        ],
+        "questions": cleaned_questions,
+    }
