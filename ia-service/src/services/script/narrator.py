@@ -46,12 +46,27 @@ class NarratorService:
             max_new_tokens=min(512, max(100, int(duration * 4.5))),
         )
 
-        narration = response.strip()
+        narration = (response or "").strip()
 
         if not narration or len(narration) < 50:
-            narration = (
-                f"Dans cette scène, nous allons voir {concept}. "
-                f"Prenons le temps de bien comprendre chaque étape."
+            language_code = language.strip().lower().split("-")[0]
+            fallbacks = {
+                "fr": (
+                    f"Dans cette scène, nous allons voir {concept}. "
+                    "Prenons le temps de bien comprendre chaque étape."
+                ),
+                "en": (
+                    f"In this scene, we will study {concept}. "
+                    "Let's take the time to understand each step."
+                ),
+                "ar": (
+                    f"في هذا المشهد، سنتناول {concept}. "
+                    "لنأخذ الوقت لفهم كل خطوة بوضوح."
+                ),
+            }
+            narration = fallbacks.get(
+                language_code,
+                fallbacks["fr"],
             )
 
         logger.info(f"✅ [Narrator] {len(narration)} caractères")
