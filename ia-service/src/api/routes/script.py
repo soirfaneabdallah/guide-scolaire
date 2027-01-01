@@ -120,6 +120,7 @@ async def generate_script(request: ScriptRequest):
             scene = Scene(
                 id=f"scene_{scene_data.get('order', len(scenes) + 1)}",
                 order=scene_data.get("order", len(scenes) + 1),
+                phase=phase,
                 title=scene_data.get("title", f"Scène {len(scenes) + 1}"),
                 concept=scene_data.get("concept", request.prompt),
                 manim_code=manim_code,
