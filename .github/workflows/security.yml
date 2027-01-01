@@ -3,7 +3,7 @@ name: Security checks
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, 'fix/security-stability-2026-12']
   schedule:
     - cron: '23 4 * * 1'
 
