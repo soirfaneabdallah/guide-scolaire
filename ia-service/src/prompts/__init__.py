@@ -5,7 +5,7 @@
 
 # Le prompt de chat est une dépendance centrale : un import manquant doit
 # faire échouer le démarrage du service plutôt que produire des réponses vides.
-from src.llm.prompt import build_prompt, build_video_prompt
+from .prompt import build_prompt, build_video_prompt
 
 from .coder_prompts import build_coder_prompt
 from .narrator_prompts import build_narrator_prompt
