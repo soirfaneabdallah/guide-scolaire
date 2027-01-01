@@ -140,8 +140,32 @@ class IAServiceClient:
                 )
                 resp.raise_for_status()
                 return resp.content
+            except httpx.HTTPStatusError as e:
+                # Le service Manim renvoie le diagnostic du processus dans le
+                # corps FastAPI (syntaxe Python, dépendance, moteur graphique,
+                # FFmpeg, etc.). Ne pas le perdre : c'est la cause racine utile
+                # lorsque le rendu échoue pendant la préparation d'une vidéo.
+                detail = (e.response.text or "").strip()
+                logger.error(
+                    "❌ [IA] render_manim HTTP %s pour %s: %s",
+                    e.response.status_code,
+                    scene_name,
+                    detail[:4000] or "(réponse sans détail)",
+                )
+                return None
+            except httpx.RequestError as e:
+                logger.error(
+                    "❌ [IA] Service Manim inaccessible (%s): %s",
+                    type(e).__name__,
+                    e,
+                )
+                return None
             except Exception as e:
-                logger.error(f"❌ [IA] render_manim échoué: {e}")
+                logger.exception(
+                    "❌ [IA] render_manim erreur inattendue pour %s: %s",
+                    scene_name,
+                    e,
+                )
                 return None
 
     # ============================================================

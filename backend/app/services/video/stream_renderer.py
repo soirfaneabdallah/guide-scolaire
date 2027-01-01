@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 import time
 from pathlib import Path
 from typing import List, Dict, Optional
@@ -110,9 +111,9 @@ class StreamRenderer:
     """
     Génère une vidéo pédagogique à partir d'un script.
 
-    ⚠️ AUCUNE VIDÉO N'EST STOCKÉE DE FAÇON PERMANENTE.
-    Les MP4 générés sont mis en cache temporaire dans /tmp avec un TTL de 1h,
-    puis automatiquement supprimés.
+    Le renderer écrit le MP4 final dans le chemin fourni par son appelant.
+    Le worker de génération choisit un stockage persistant pour la lecture ;
+    le dossier CACHE_DIR ne concerne que l'ancien cache temporaire.
 
     ARCHITECTURE DU MONTAGE
     -----------------------
@@ -142,6 +143,38 @@ class StreamRenderer:
             return match.group(1)
         logger.warning(f"⚠️ [Render] Pas de classe Scene trouvée, fallback: {fallback}")
         return fallback
+
+    @staticmethod
+    def _build_fallback_manim_code(scene: Dict) -> str:
+        """Construit une scène textuelle sans LaTeX ni code fourni par le LLM."""
+        title = str(scene.get("title") or "Explication").strip()
+        narration = str(
+            scene.get("narration") or scene.get("concept") or "Retenons l'idée principale."
+        ).strip()
+        title_literal = repr(title[:100])
+        narration_literal = repr(textwrap.fill(narration[:320], width=46))
+        return f'''from manim import *
+
+
+class FallbackScene(Scene):
+    def construct(self):
+        title = Text({title_literal}, color=BLUE, font_size=34)
+        title.scale_to_fit_width(config.frame_width - 1)
+        self.play(Write(title))
+
+        explanation = Text(
+            {narration_literal},
+            color=WHITE,
+            font_size=24,
+            line_spacing=0.8,
+        )
+        explanation.scale_to_fit_width(config.frame_width - 1)
+        explanation.next_to(title, DOWN, buff=0.6)
+        self.play(FadeIn(explanation))
+        self.wait(3)
+        self.play(FadeOut(title), FadeOut(explanation))
+        self.wait(1)
+'''
 
     # ============================================================
     # MESURE DE DURÉE
@@ -289,8 +322,23 @@ class StreamRenderer:
                     scene_name=class_name,
                 )
                 if not video_bytes:
-                    raise RuntimeError(
-                        f"Échec du rendu Manim pour la scène {i + 1}."
+                    # Une erreur dans le code visuel généré ne doit pas
+                    # supprimer toute la vidéo. Pendant la préparation (et
+                    # jamais pendant la lecture), réessayer avec une scène
+                    # textuelle sûre qui conserve le titre et la narration.
+                    fallback_code = self._build_fallback_manim_code(scene)
+                    video_bytes = await self.ia.render_manim(
+                        code=fallback_code,
+                        scene_name="FallbackScene",
+                    )
+                    if not video_bytes:
+                        raise RuntimeError(
+                            f"Échec du rendu Manim original et de secours "
+                            f"pour la scène {i + 1}."
+                        )
+                    logger.warning(
+                        "⚠️ [Render] Scène %s rendue en mode visuel de secours.",
+                        i + 1,
                     )
 
                 # Écrire les bytes
