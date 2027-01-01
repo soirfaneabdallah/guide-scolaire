@@ -463,8 +463,11 @@ def update_exercise_draft(
     subject = db.query(Subject).filter(Subject.id == payload.subject_id).first()
     if subject is None:
         raise HTTPException(status_code=404, detail="Matière introuvable.")
+    chapter = _validated_chapter(db, payload)
 
     exercise.subject_id = payload.subject_id
+    exercise.chapter_id = chapter.id if chapter else None
+    exercise.learning_objective = payload.learning_objective.strip()
     exercise.title = payload.title.strip()
     exercise.description = payload.description.strip()
     exercise.question = payload.question.strip()
