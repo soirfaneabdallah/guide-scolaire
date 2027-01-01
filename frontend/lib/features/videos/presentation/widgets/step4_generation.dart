@@ -196,10 +196,22 @@ class Step4Generation extends StatelessWidget {
                     Expanded(
                       child: ElevatedButton.icon(
                         onPressed: () {
-                          Navigator.pushReplacementNamed(
-                            context,
+                          final scriptId = provider.scriptId;
+                          if (scriptId == null || scriptId.isEmpty) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'L’identifiant de la vidéo est indisponible.',
+                                ),
+                              ),
+                            );
+                            return;
+                          }
+
+                          Navigator.of(context, rootNavigator: true)
+                              .pushReplacementNamed(
                             AppRoutes.videoPlayer,
-                            arguments: {'scriptId': provider.jobId},
+                            arguments: {'scriptId': scriptId},
                           );
                         },
                         icon: const Icon(Icons.play_arrow_rounded),
