@@ -139,14 +139,17 @@ Les erreurs retournées à l'élève sont compréhensibles. Les détails techniq
 - statistiques de tentatives calculées depuis les enregistrements serveur ;
 - remplacement du jeu d'exercices fictifs Flutter par l'API ;
 - écran de réponse avec retour de correction ;
-- accès contextualisé au tuteur IA depuis un exercice ;
+- accès contextualisé au tuteur IA depuis un exercice, avec envoi automatique après chargement de l'historique ;
+- espace enseignant Flutter pour créer des brouillons, publier après confirmation et corriger les réponses rédigées ;
+- commande opérateur locale pour attribuer un rôle enseignant ou administrateur à un compte existant, sans route publique de promotion ;
+- tests CI du barème déterministe, de l'authentification interne IA et des garde-fous de prompts ;
 - authentification interne des routes de tutorat, script, TTS et miniatures ;
 - suppression du CORS permissif du service IA ;
 - sonde `/ready` qui vérifie le secret interne et la disponibilité du modèle.
 
 ### À construire avant de considérer la plateforme scolaire complète
 
-1. Interface enseignant pour composer, relire, publier et corriger les contenus sans passer par une API manuelle.
+1. Gestion complète des brouillons enseignants déjà enregistrés : liste, reprise, modification, versionnement et archivage.
 2. Vraies entités de cours/leçons, objectifs, prérequis, chapitres et séquences.
 3. Référentiel des programmes comoriens avec documents officiels versionnés et validation des enseignants.
 4. Gestion des établissements, classes et inscriptions.
