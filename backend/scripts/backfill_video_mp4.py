@@ -23,7 +23,11 @@ from app.services.video.stream_renderer import StreamRenderer
 logger = logging.getLogger("video_backfill")
 
 
-async def _prepare_script(renderer: StreamRenderer, script: VideoScript) -> str:
+async def _prepare_script(
+    renderer: StreamRenderer,
+    script: VideoScript,
+    force: bool = False,
+) -> str:
     scenes = script.scenes or []
     if not scenes:
         return "ignorée : aucune scène enregistrée"
@@ -31,7 +35,7 @@ async def _prepare_script(renderer: StreamRenderer, script: VideoScript) -> str:
     filename = StreamRenderer.cache_key(script.id, scenes)
     final_path = VIDEO_STORAGE_DIR / filename
 
-    if final_path.is_file() and final_path.stat().st_size > 0:
+    if final_path.is_file() and final_path.stat().st_size > 0 and not force:
         return "déjà prête"
 
     temporary_path = VIDEO_STORAGE_DIR / (
@@ -92,7 +96,7 @@ async def _run(args: argparse.Namespace) -> int:
                 continue
 
             try:
-                result = await _prepare_script(renderer, script)
+                result = await _prepare_script(renderer, script, force=args.force)
                 logger.info("[%s/%s] %s — %s", index, len(scripts), script.id, result)
             except Exception:
                 failures += 1
