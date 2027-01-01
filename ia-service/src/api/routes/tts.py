@@ -9,13 +9,15 @@ import tempfile
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
+from src.api.security import require_internal_service_token
+
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/tts", tags=["TTS"])
+router = APIRouter(prefix="/api/tts", tags=["TTS"], dependencies=[Depends(require_internal_service_token)])
 
 
 class TTSRequest(BaseModel):
