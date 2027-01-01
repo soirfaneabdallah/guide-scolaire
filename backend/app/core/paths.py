@@ -1,38 +1,44 @@
 # ============================================================
 # FICHIER: backend/app/core/paths.py
-# DESCRIPTION: Chemins absolus du projet
+# DESCRIPTION: Chemins absolus et configurables des médias
 # ============================================================
 
 from pathlib import Path
 
-# Racine du projet backend
-# __file__ = .../backend/app/core/paths.py
-# .parent = .../backend/app/core/
-# .parent.parent = .../backend/app/
-# .parent.parent.parent = .../backend/
+from .config import settings
+
+# Racine du backend
 BACKEND_ROOT = Path(__file__).resolve().parent.parent.parent
 
-# Dossiers de stockage
-UPLOADS_DIR = BACKEND_ROOT / "uploads"
+# En production, MEDIA_ROOT doit pointer vers un volume persistant monté.
+# En local, les anciens chemins sont conservés pour ne pas perdre les fichiers
+# déjà présents dans backend/uploads et backend/storage/videos.
+if settings.MEDIA_ROOT:
+    MEDIA_ROOT = Path(settings.MEDIA_ROOT).expanduser().resolve()
+    UPLOADS_DIR = MEDIA_ROOT / "uploads"
+    VIDEO_STORAGE_DIR = MEDIA_ROOT / "videos"
+else:
+    MEDIA_ROOT = BACKEND_ROOT
+    UPLOADS_DIR = BACKEND_ROOT / "uploads"
+    VIDEO_STORAGE_DIR = BACKEND_ROOT / "storage" / "videos"
+
 THUMBNAILS_DIR = UPLOADS_DIR / "thumbnails"
 COVERS_DIR = UPLOADS_DIR / "covers"
 PDFS_DIR = UPLOADS_DIR / "pdfs"
 
-# MP4 files are private application data and must not be exposed by /uploads.
-VIDEO_STORAGE_DIR = BACKEND_ROOT / "storage" / "videos"
 
-# Créer les dossiers au démarrage
-def ensure_upload_dirs():
-    """Crée les dossiers d'upload s'ils n'existent pas."""
-    for d in [
+def ensure_upload_dirs() -> None:
+    """Create all configured media directories if they do not exist."""
+    for directory in (
         UPLOADS_DIR,
         THUMBNAILS_DIR,
         COVERS_DIR,
         PDFS_DIR,
         VIDEO_STORAGE_DIR,
-    ]:
-        d.mkdir(parents=True, exist_ok=True)
+    ):
+        directory.mkdir(parents=True, exist_ok=True)
 
 
-# Créer au moment de l'import
+# Create storage directories on import so upload and worker code share a
+# deterministic absolute path regardless of their current working directory.
 ensure_upload_dirs()
