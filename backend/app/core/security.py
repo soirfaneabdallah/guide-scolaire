@@ -29,6 +29,24 @@ def create_refresh_token(data: dict) -> str:
     payload.update({"iat": int(now.timestamp()), "exp": int((now + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)).timestamp()), "type": "refresh"})
     return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 
+
+def create_media_token(
+    user_id: int,
+    media_id: str,
+    expires_delta: Optional[timedelta] = None,
+) -> str:
+    """Create a short-lived token scoped to one media asset, not the user account."""
+    now = datetime.utcnow()
+    lifetime = expires_delta or timedelta(minutes=30)
+    payload = {
+        "sub": str(user_id),
+        "media_id": str(media_id),
+        "iat": int(now.timestamp()),
+        "exp": int((now + lifetime).timestamp()),
+        "type": "media",
+    }
+    return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
+
 def decode_token(token: str, expected_type: Optional[str] = None) -> dict:
     try:
         payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM], options={"require": ["exp", "sub"]})
