@@ -2,11 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../core/constants/app_colors.dart';
+import '../../../../core/network/api_client.dart';
+import '../../../auth/providers/auth_provider.dart';
 import '../../providers/exercices_provider.dart';
 import '../widgets/exercice_stats.dart';
 import '../widgets/exercice_filter.dart';
 import '../widgets/exercice_card.dart';
 import 'exercice_detail_screen.dart';
+import 'teacher_exercise_console.dart';
 
 class ExercicesScreen extends StatefulWidget {
   const ExercicesScreen({super.key});
@@ -27,6 +30,8 @@ class _ExercicesScreenState extends State<ExercicesScreen> {
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<ExercicesProvider>();
+    final role = context.watch<AuthProvider>().user?.role?.toLowerCase();
+    final canManageExercises = {'teacher', 'educator', 'admin'}.contains(role);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isMobile = MediaQuery.of(context).size.width < 600;
 
@@ -37,6 +42,21 @@ class _ExercicesScreenState extends State<ExercicesScreen> {
         backgroundColor: isDark ? AppColors.surfaceDark : AppColors.surface,
         elevation: 0,
         actions: [
+          if (canManageExercises)
+            IconButton(
+              icon: const Icon(Icons.school_outlined),
+              tooltip: 'Espace enseignant',
+              onPressed: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => TeacherExerciseConsole(
+                      apiClient: context.read<ApiClient>(),
+                    ),
+                  ),
+                );
+              },
+            ),
           IconButton(
             icon: const Icon(Icons.refresh),
             tooltip: 'Actualiser',
