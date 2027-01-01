@@ -65,7 +65,7 @@ class IAClient:
         try:
             timeout = httpx.Timeout(self.timeout, connect=8.0, pool=8.0)
             async with httpx.AsyncClient(timeout=timeout) as client:
-                response = await client.post(url, json=payload)
+                response = await client.post(url, json=payload, headers=INTERNAL_IA_HEADERS)
                 response.raise_for_status()
                 data = response.json()
 
