@@ -35,6 +35,7 @@ class _TeacherExerciseConsoleState extends State<TeacherExerciseConsole> {
   String? _draftId;
   String? _draftTitle;
   String? _pageError;
+  String? _reviewError;
   bool _loadingSubjects = true;
   bool _loadingReviews = true;
   bool _savingDraft = false;
@@ -101,13 +102,14 @@ class _TeacherExerciseConsoleState extends State<TeacherExerciseConsole> {
       }
       if (!mounted) return;
       setState(() {
+        _reviewError = null;
         _pendingReviews = raw
             .whereType<Map>()
             .map((item) => Map<String, dynamic>.from(item))
             .toList();
       });
     } catch (_) {
-      if (mounted) setState(() => _pageError = 'Impossible de charger les réponses à corriger.');
+      if (mounted) setState(() => _reviewError = 'Impossible de charger les réponses à corriger.');
     } finally {
       if (mounted) setState(() => _loadingReviews = false);
     }
@@ -299,6 +301,22 @@ class _TeacherExerciseConsoleState extends State<TeacherExerciseConsole> {
 
   Widget _buildReviewTab() {
     if (_loadingReviews) return const Center(child: CircularProgressIndicator());
+    if (_reviewError != null) {
+      return Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(_reviewError!, textAlign: TextAlign.center),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: _loadReviews,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Réessayer'),
+            ),
+          ],
+        ),
+      );
+    }
     if (_pendingReviews.isEmpty) {
       return RefreshIndicator(
         onRefresh: _loadReviews,
@@ -511,13 +529,8 @@ class _TeacherExerciseConsoleState extends State<TeacherExerciseConsole> {
                       label: const Text('Publier après vérification'),
                     ),
                     TextButton(
-                      onPressed: _publishing
-                          ? null
-                          : () => setState(() {
-                                _draftId = null;
-                                _draftTitle = null;
-                              }),
-                      child: const Text('Abandonner ce brouillon dans le formulaire'),
+                      onPressed: _publishing ? null : () => Navigator.pop(context),
+                      child: const Text('Quitter sans publier (le brouillon reste enregistré)'),
                     ),
                   ],
                 ),
