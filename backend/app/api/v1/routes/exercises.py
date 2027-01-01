@@ -1,0 +1,376 @@
+"""Authenticated exercise catalogue, publication and learner submission API."""
+
+import logging
+import uuid
+from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel, Field
+from sqlalchemy import case, func, or_
+from sqlalchemy.orm import Session
+
+from ....core.database import get_db
+from ....core.dependencies import get_current_active_user
+from ....models.exercise import Exercise, ExerciseAttempt
+from ....models.subject import Subject
+from ....models.user import User
+from ....services.exercise_grading import grade_answer
+
+logger = logging.getLogger(__name__)
+router = APIRouter(prefix="/exercises", tags=["Exercices pédagogiques"])
+
+STAFF_ROLES = {"teacher", "admin", "educator"}
+
+
+class ExerciseCreate(BaseModel):
+    subject_id: int = Field(gt=0)
+    title: str = Field(min_length=3, max_length=180)
+    description: str = Field(default="", max_length=3000)
+    question: str = Field(min_length=3, max_length=12000)
+    level: str = Field(min_length=2, max_length=50)
+    difficulty: str = Field(default="medium", pattern="^(easy|medium|hard)$")
+    answer_type: str = Field(pattern="^(single_choice|numeric|short_text|open_text)$")
+    choices: list[str] = Field(default_factory=list, max_length=8)
+    correct_answer: Optional[str] = Field(default=None, max_length=500)
+    accepted_answers: list[str] = Field(default_factory=list, max_length=20)
+    numeric_tolerance: float = Field(default=0.01, ge=0, le=1000000)
+    hints: list[str] = Field(default_factory=list, max_length=8)
+    explanation: str = Field(default="", max_length=6000)
+    points: int = Field(default=10, ge=1, le=100)
+    time_limit_seconds: int = Field(default=300, ge=30, le=3600)
+
+
+class ExerciseAttemptCreate(BaseModel):
+    answer: str = Field(min_length=1, max_length=10000)
+    submission_key: str = Field(
+        default_factory=lambda: str(uuid.uuid4()),
+        min_length=36,
+        max_length=36,
+    )
+
+
+def _is_staff(user: User) -> bool:
+    return str(user.role or "").strip().casefold() in STAFF_ROLES
+
+
+def _require_staff(user: User) -> None:
+    if not _is_staff(user):
+        raise HTTPException(status_code=403, detail="Cette action est réservée aux enseignants.")
+
+
+def _validate_answer_configuration(payload: ExerciseCreate) -> None:
+    expected = (payload.correct_answer or "").strip()
+
+    if payload.answer_type == "single_choice":
+        choices = [choice.strip() for choice in payload.choices if choice.strip()]
+        if len(choices) < 2 or len(choices) != len(set(choices)):
+            raise HTTPException(status_code=422, detail="Un QCM doit proposer au moins deux choix distincts.")
+        if not expected or expected not in choices:
+            raise HTTPException(status_code=422, detail="La bonne réponse doit correspondre exactement à un des choix.")
+    elif payload.answer_type == "numeric":
+        if not expected:
+            raise HTTPException(status_code=422, detail="La réponse numérique attendue est obligatoire.")
+        try:
+            Decimal(expected.replace(",", "."))
+        except InvalidOperation as exc:
+            raise HTTPException(status_code=422, detail="La réponse attendue doit être numérique.") from exc
+    elif payload.answer_type == "short_text":
+        if not expected and not payload.accepted_answers:
+            raise HTTPException(status_code=422, detail="Une réponse attendue ou une variante acceptée est obligatoire.")
+    elif payload.answer_type == "open_text" and expected:
+        raise HTTPException(status_code=422, detail="Une réponse libre doit être corrigée par un enseignant.")
+
+
+def _exercise_payload(
+    exercise: Exercise,
+    attempt_count: int = 0,
+    is_completed: bool = False,
+    last_score: Optional[float] = None,
+) -> dict:
+    return {
+        "id": exercise.id,
+        "title": exercise.title,
+        "description": exercise.description or "",
+        "question": exercise.question,
+        "subject": exercise.subject.name if exercise.subject else "",
+        "subject_id": exercise.subject_id,
+        "subject_slug": exercise.subject.slug if exercise.subject else "",
+        "level": exercise.level,
+        "difficulty": exercise.difficulty,
+        "answer_type": exercise.answer_type,
+        "choices": exercise.choices or [],
+        "hints": exercise.hints or [],
+        "points": exercise.points,
+        "time_limit": exercise.time_limit_seconds,
+        "is_completed": is_completed,
+        "attempt_count": attempt_count,
+        "last_score_percent": last_score,
+        "status": "completed" if is_completed else ("in_progress" if attempt_count else "not_started"),
+        "is_published": exercise.status == "published",
+        "created_at": exercise.created_at.isoformat() if exercise.created_at else None,
+    }
+
+
+def _attempt_payload(attempt: ExerciseAttempt, exercise: Exercise) -> dict:
+    return {
+        "attempt_id": attempt.id,
+        "exercise_id": exercise.id,
+        "attempt_number": attempt.attempt_number,
+        "status": attempt.status,
+        "is_correct": attempt.is_correct,
+        "score_percent": attempt.score_percent,
+        "feedback": attempt.feedback,
+        "explanation": exercise.explanation if attempt.status in {"correct", "incorrect"} else None,
+        "submitted_at": attempt.submitted_at.isoformat() if attempt.submitted_at else None,
+    }
+
+
+@router.get("")
+def list_exercises(
+    subject_id: Optional[int] = Query(None, gt=0),
+    level: Optional[str] = Query(None, min_length=2, max_length=50),
+    difficulty: Optional[str] = Query(None, pattern="^(easy|medium|hard)$"),
+    include_drafts: bool = Query(False),
+    limit: int = Query(30, ge=1, le=100),
+    offset: int = Query(0, ge=0, le=100000),
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    """List published exercises; staff may additionally inspect their own drafts."""
+    query = db.query(Exercise)
+    if include_drafts:
+        _require_staff(current_user)
+        visibility = (
+            Exercise.status == "published"
+            if str(current_user.role or "").casefold() == "admin"
+            else or_(Exercise.status == "published", Exercise.created_by == current_user.id)
+        )
+        query = query.filter(visibility)
+    else:
+        query = query.filter(Exercise.status == "published")
+
+    if subject_id is not None:
+        query = query.filter(Exercise.subject_id == subject_id)
+    if level:
+        query = query.filter(Exercise.level == level)
+    if difficulty:
+        query = query.filter(Exercise.difficulty == difficulty)
+
+    total = query.count()
+    exercises = (
+        query.order_by(Exercise.subject_id, Exercise.level, Exercise.created_at.desc())
+        .offset(offset).limit(limit).all()
+    )
+
+    ids = [item.id for item in exercises]
+    stats = {}
+    if ids:
+        rows = (
+            db.query(
+                ExerciseAttempt.exercise_id,
+                func.count(ExerciseAttempt.id),
+                func.max(case((ExerciseAttempt.is_correct.is_(True), 1), else_=0)),
+                func.max(ExerciseAttempt.score_percent),
+            )
+            .filter(ExerciseAttempt.user_id == current_user.id, ExerciseAttempt.exercise_id.in_(ids))
+            .group_by(ExerciseAttempt.exercise_id).all()
+        )
+        stats = {exercise_id: (int(count), bool(mastered), score) for exercise_id, count, mastered, score in rows}
+
+    items = []
+    for exercise in exercises:
+        count, mastered, score = stats.get(exercise.id, (0, False, None))
+        items.append(_exercise_payload(exercise, count, mastered, float(score) if score is not None else None))
+    return {"items": items, "total": total, "limit": limit, "offset": offset}
+
+
+@router.get("/progress/me")
+def get_my_exercise_progress(
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    """Return genuine server-side attempt statistics for the signed-in learner."""
+    total = db.query(func.count(ExerciseAttempt.id)).filter(ExerciseAttempt.user_id == current_user.id).scalar() or 0
+    correct = db.query(func.count(ExerciseAttempt.id)).filter(
+        ExerciseAttempt.user_id == current_user.id,
+        ExerciseAttempt.is_correct.is_(True),
+    ).scalar() or 0
+    pending = db.query(func.count(ExerciseAttempt.id)).filter(
+        ExerciseAttempt.user_id == current_user.id,
+        ExerciseAttempt.status == "review_required",
+    ).scalar() or 0
+    mastered = db.query(func.count(func.distinct(ExerciseAttempt.exercise_id))).filter(
+        ExerciseAttempt.user_id == current_user.id,
+        ExerciseAttempt.is_correct.is_(True),
+    ).scalar() or 0
+    return {
+        "total_attempts": int(total),
+        "correct_attempts": int(correct),
+        "pending_reviews": int(pending),
+        "mastered_exercises": int(mastered),
+        "accuracy_percent": round(100 * correct / total, 1) if total else 0.0,
+    }
+
+
+@router.get("/{exercise_id}")
+def get_exercise(
+    exercise_id: str,
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    """Return learner-safe exercise content without answer keys or corrections."""
+    exercise = db.query(Exercise).filter(Exercise.id == exercise_id).first()
+    if exercise is None:
+        raise HTTPException(status_code=404, detail="Exercice introuvable.")
+    if exercise.status != "published" and not (
+        _is_staff(current_user)
+        and (exercise.created_by == current_user.id or str(current_user.role or "").casefold() == "admin")
+    ):
+        raise HTTPException(status_code=404, detail="Exercice introuvable.")
+
+    count = db.query(func.count(ExerciseAttempt.id)).filter(
+        ExerciseAttempt.exercise_id == exercise.id,
+        ExerciseAttempt.user_id == current_user.id,
+    ).scalar() or 0
+    mastered = db.query(ExerciseAttempt.id).filter(
+        ExerciseAttempt.exercise_id == exercise.id,
+        ExerciseAttempt.user_id == current_user.id,
+        ExerciseAttempt.is_correct.is_(True),
+    ).first() is not None
+    latest = db.query(ExerciseAttempt.score_percent).filter(
+        ExerciseAttempt.exercise_id == exercise.id,
+        ExerciseAttempt.user_id == current_user.id,
+        ExerciseAttempt.score_percent.is_not(None),
+    ).order_by(ExerciseAttempt.submitted_at.desc()).first()
+    return _exercise_payload(exercise, int(count), mastered, float(latest[0]) if latest else None)
+
+
+@router.post("", status_code=status.HTTP_201_CREATED)
+def create_exercise(
+    payload: ExerciseCreate,
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    """Create a draft. Teacher review and explicit publication are required."""
+    _require_staff(current_user)
+    _validate_answer_configuration(payload)
+    subject = db.query(Subject).filter(Subject.id == payload.subject_id).first()
+    if subject is None:
+        raise HTTPException(status_code=404, detail="Matière introuvable.")
+
+    exercise = Exercise(
+        subject_id=payload.subject_id,
+        created_by=current_user.id,
+        title=payload.title.strip(),
+        description=payload.description.strip(),
+        question=payload.question.strip(),
+        level=payload.level.strip(),
+        difficulty=payload.difficulty,
+        answer_type=payload.answer_type,
+        choices=[item.strip() for item in payload.choices if item.strip()],
+        correct_answer=(payload.correct_answer or "").strip() or None,
+        accepted_answers=[item.strip() for item in payload.accepted_answers if item.strip()],
+        numeric_tolerance=payload.numeric_tolerance,
+        hints=[item.strip() for item in payload.hints if item.strip()],
+        explanation=payload.explanation.strip(),
+        points=payload.points,
+        time_limit_seconds=payload.time_limit_seconds,
+        status="draft",
+    )
+    db.add(exercise)
+    db.commit()
+    db.refresh(exercise)
+    return {
+        **_exercise_payload(exercise),
+        "message": "Exercice enregistré comme brouillon. Publiez-le après vérification.",
+    }
+
+
+@router.post("/{exercise_id}/publish")
+def publish_exercise(
+    exercise_id: str,
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    """Publish a reviewed draft; only its author or an administrator may publish it."""
+    _require_staff(current_user)
+    exercise = db.query(Exercise).filter(Exercise.id == exercise_id).with_for_update().first()
+    if exercise is None:
+        raise HTTPException(status_code=404, detail="Exercice introuvable.")
+    if exercise.created_by != current_user.id and str(current_user.role or "").casefold() != "admin":
+        raise HTTPException(status_code=403, detail="Vous ne pouvez pas publier ce brouillon.")
+    if exercise.status == "archived":
+        raise HTTPException(status_code=409, detail="Un exercice archivé ne peut pas être publié.")
+    exercise.status = "published"
+    exercise.published_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(exercise)
+    return {"id": exercise.id, "status": exercise.status, "published_at": exercise.published_at.isoformat()}
+
+
+@router.post("/{exercise_id}/attempts", status_code=status.HTTP_201_CREATED)
+def submit_exercise_attempt(
+    exercise_id: str,
+    payload: ExerciseAttemptCreate,
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    """Store and grade an answer once; open-ended work is routed to teacher review."""
+    exercise = db.query(Exercise).filter(
+        Exercise.id == exercise_id,
+        Exercise.status == "published",
+    ).first()
+    if exercise is None:
+        raise HTTPException(status_code=404, detail="Exercice introuvable.")
+
+    existing = db.query(ExerciseAttempt).filter(
+        ExerciseAttempt.user_id == current_user.id,
+        ExerciseAttempt.submission_key == payload.submission_key,
+    ).first()
+    if existing is not None:
+        return _attempt_payload(existing, exercise)
+
+    try:
+        result = grade_answer(
+            exercise.answer_type,
+            payload.answer,
+            exercise.correct_answer,
+            exercise.accepted_answers or [],
+            exercise.numeric_tolerance or 0.0,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    number = db.query(func.count(ExerciseAttempt.id)).filter(
+        ExerciseAttempt.exercise_id == exercise.id,
+        ExerciseAttempt.user_id == current_user.id,
+    ).scalar() or 0
+    attempt = ExerciseAttempt(
+        exercise_id=exercise.id,
+        user_id=current_user.id,
+        submission_key=payload.submission_key,
+        attempt_number=int(number) + 1,
+        answer=payload.answer.strip(),
+        is_correct=result["is_correct"],
+        score_percent=result["score_percent"],
+        status=result["status"],
+        feedback=result["feedback"],
+    )
+    db.add(attempt)
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        duplicate = db.query(ExerciseAttempt).filter(
+            ExerciseAttempt.user_id == current_user.id,
+            ExerciseAttempt.submission_key == payload.submission_key,
+        ).first()
+        if duplicate is None:
+            logger.exception("Impossible d'enregistrer une tentative d'exercice.")
+            raise HTTPException(status_code=500, detail="La réponse n'a pas pu être enregistrée.")
+        attempt = duplicate
+
+    db.refresh(attempt)
+    return _attempt_payload(attempt, exercise)
