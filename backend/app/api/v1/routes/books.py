@@ -3,9 +3,10 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Query, File, UploadFile, Form
 from sqlalchemy.orm import Session
 from typing import Optional, List
-import os
 import uuid
+from pathlib import Path
 from ....core.database import get_db
+from ....core.paths import PDFS_DIR, COVERS_DIR
 from ....core.dependencies import get_current_active_user, get_current_active_user_optional
 from ....models.user import User
 from ....models.book import Book
@@ -67,15 +68,19 @@ async def upload_file(
     if not valid:
         raise HTTPException(status_code=400, detail="Le contenu du fichier ne correspond pas au format autorisé.")
 
-    folder = "pdfs" if type == "pdf" else "covers"
-    os.makedirs(os.path.join("uploads", folder), exist_ok=True)
+    storage_dir = PDFS_DIR if type == "pdf" else COVERS_DIR
+    storage_dir.mkdir(parents=True, exist_ok=True)
     filename = f"{uuid.uuid4().hex}{extension}"
-    filepath = os.path.join("uploads", folder, filename)
+    filepath = storage_dir / filename
     try:
-        with open(filepath, "xb") as destination:
+        with filepath.open("xb") as destination:
             destination.write(data)
     except OSError:
-        raise HTTPException(status_code=500, detail="Impossible d'enregistrer le fichier.")
+        raise HTTPException(
+            status_code=500,
+            detail="Impossible d'enregistrer le fichier.",
+        )
+    folder = "pdfs" if type == "pdf" else "covers"
     return {"url": f"/uploads/{folder}/{filename}"}
 
 # ============================================================
