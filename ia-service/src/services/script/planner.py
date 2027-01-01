@@ -1,22 +1,21 @@
 # ============================================================
 # FICHIER: ia-service/src/services/script/planner.py
-# DESCRIPTION: Décomposition d'un sujet en scènes (version pédagogique)
+# DESCRIPTION: Planification structurée de cours vidéo
 # ============================================================
 
 import json
-import re
 import logging
-from typing import Dict, Any
+import re
+from typing import Any
 
-from src.services.llm.qwen import QwenLLM
-from src.services.llm.ollama_client import OllamaClient
 from src.prompts.planner_prompts import build_planner_prompt
+from src.services.llm.ollama_client import OllamaClient
 
 logger = logging.getLogger(__name__)
 
 
 class PlannerService:
-    """Décompose un sujet en scènes pédagogiques COMPLÈTES"""
+    """Construit un plan de cours et rejette les plans incomplets ou mal formés."""
 
     def __init__(self):
         self.llm = OllamaClient()
@@ -27,157 +26,118 @@ class PlannerService:
         subject: str = "Général",
         level: str = "4ème",
         language: str = "fr",
-        target_duration: int = 720,  # 12 minutes
-    ) -> Dict[str, Any]:
-        """Décompose un sujet en scènes (10-15 scènes de 45-90s)"""
-        logger.info(f"🧠 [Planner] Décomposition complète : {prompt[:60]}...")
+        target_duration: int = 180,
+        n_scenes: int = 4,
+    ) -> dict[str, Any]:
+        duration = max(30, min(600, int(target_duration)))
+        requested_scenes = max(1, min(15, int(n_scenes)))
+        logger.info(
+            "Planification pédagogique : matière=%s, niveau=%s, durée=%ss, scènes=%s",
+            subject,
+            level,
+            duration,
+            requested_scenes,
+        )
 
         system, user = build_planner_prompt(
             prompt=prompt,
             subject=subject,
             level=level,
             language=language,
-            target_duration=target_duration,
+            target_duration=duration,
+            n_scenes=requested_scenes,
         )
-
         response = await self.llm.generate(
             prompt=f"{system}\n\n{user}",
-            temperature=0.7,
-            max_new_tokens=1096,  # Plus de tokens pour plus de scènes
+            temperature=0.25,
+            max_new_tokens=2048,
         )
-
         plan = self._parse_json(response)
 
-        if not plan or "scenes" not in plan:
-            logger.warning("⚠️ [Planner] Fallback : plan par défaut")
-            return self._fallback_plan(prompt, level)
+        if not plan:
+            raise RuntimeError("Le modèle n'a pas produit un plan de cours JSON valide.")
 
-        # ✅ Accepter 10-15 scènes (pas 3-5)
-        plan["scenes"] = plan["scenes"][:15]
+        raw_scenes = plan.get("scenes")
+        if not isinstance(raw_scenes, list):
+            raise RuntimeError("Le plan pédagogique ne contient pas de liste de scènes.")
 
-        # ✅ S'assurer que chaque scène a les bonnes métadonnées
-        for i, scene in enumerate(plan["scenes"], 1):
-            scene["order"] = i
-            if "phase" not in scene:
-                scene["phase"] = self._guess_phase(i, len(plan["scenes"]))
+        scenes = []
+        for item in raw_scenes[:requested_scenes]:
+            if not isinstance(item, dict):
+                continue
+            title = str(item.get("title") or "").strip()
+            concept = str(item.get("concept") or "").strip()
+            hint = str(item.get("narration_hint") or "").strip()
+            if not title or not concept or not hint:
+                continue
+            scenes.append({
+                "order": len(scenes) + 1,
+                "phase": str(item.get("phase") or self._guess_phase(
+                    len(scenes) + 1,
+                    requested_scenes,
+                )).strip(),
+                "title": title[:180],
+                "concept": concept[:1500],
+                "narration_hint": hint[:2500],
+            })
 
-        logger.info(f"✅ [Planner] {len(plan['scenes'])} scènes générées")
-        return plan
+        minimum_scenes = max(1, (requested_scenes + 1) // 2)
+        if len(scenes) < minimum_scenes:
+            raise RuntimeError(
+                f"Plan pédagogique insuffisant : {len(scenes)} scène(s) valide(s), "
+                f"{minimum_scenes} minimum attendu(s)."
+            )
 
-    def _guess_phase(self, order: int, total: int) -> str:
-        """Devine la phase pédagogique basée sur l'ordre"""
-        ratio = order / total
+        title = str(plan.get("title") or prompt).strip()[:180]
+        description = str(plan.get("description") or "").strip()[:1200]
+        objectives = plan.get("learning_objectives")
+        prerequisites = plan.get("prerequisites")
+
+        result = {
+            "title": title,
+            "description": description,
+            "scenes": scenes,
+            "learning_objectives": [
+                str(value).strip()[:400]
+                for value in objectives
+                if isinstance(value, str) and value.strip()
+            ][:8] if isinstance(objectives, list) else [],
+            "prerequisites": [
+                str(value).strip()[:300]
+                for value in prerequisites
+                if isinstance(value, str) and value.strip()
+            ][:8] if isinstance(prerequisites, list) else [],
+        }
+        logger.info("Plan pédagogique validé : %s scène(s).", len(scenes))
+        return result
+
+    @staticmethod
+    def _guess_phase(order: int, total: int) -> str:
+        ratio = order / max(1, total)
         if ratio <= 0.15:
             return "introduction"
-        elif ratio <= 0.25:
+        if ratio <= 0.3:
             return "definition"
-        elif ratio <= 0.45:
+        if ratio <= 0.55:
             return "explication"
-        elif ratio <= 0.75:
+        if ratio <= 0.75:
             return "exemple"
-        elif ratio <= 0.9:
+        if ratio <= 0.9:
             return "exercice"
         return "recapitulatif"
 
-    def _parse_json(self, text: str) -> Dict[str, Any]:
-        """Extrait le JSON de la réponse"""
-        try:
-            match = re.search(r'\{.*\}', text, re.DOTALL)
-            if match:
-                return json.loads(match.group())
-        except Exception as e:
-            logger.error(f"❌ [Planner] Erreur parsing : {e}")
+    @staticmethod
+    def _parse_json(text: str | None) -> dict[str, Any]:
+        """Extract the first complete JSON object, including fenced responses."""
+        if not text:
+            return {}
+        decoder = json.JSONDecoder()
+        for match in re.finditer(r"\{", text):
+            try:
+                value, _ = decoder.raw_decode(text[match.start():])
+            except json.JSONDecodeError:
+                continue
+            if isinstance(value, dict) and isinstance(value.get("scenes"), list):
+                return value
+        logger.warning("La sortie du modèle ne contient pas de plan JSON valide.")
         return {}
-
-    def _fallback_plan(self, prompt: str, level: str) -> Dict[str, Any]:
-        """Plan par défaut complet (12 scènes)"""
-        return {
-            "title": prompt[:80],
-            "description": f"Cours complet sur : {prompt}",
-            "scenes": [
-                {
-                    "order": 1,
-                    "phase": "introduction",
-                    "title": "Pourquoi ce concept est important",
-                    "concept": prompt,
-                    "narration_hint": "Explique l'importance du concept dans la vie réelle",
-                },
-                {
-                    "order": 2,
-                    "phase": "introduction",
-                    "title": "Plan de la vidéo",
-                    "concept": prompt,
-                    "narration_hint": "Annonce ce qu'on va voir",
-                },
-                {
-                    "order": 3,
-                    "phase": "definition",
-                    "title": "Définition précise",
-                    "concept": prompt,
-                    "narration_hint": "Donne la définition rigoureuse",
-                },
-                {
-                    "order": 4,
-                    "phase": "explication",
-                    "title": "Première propriété",
-                    "concept": prompt,
-                    "narration_hint": "Explique la première propriété",
-                },
-                {
-                    "order": 5,
-                    "phase": "explication",
-                    "title": "Deuxième propriété",
-                    "concept": prompt,
-                    "narration_hint": "Explique la deuxième propriété",
-                },
-                {
-                    "order": 6,
-                    "phase": "explication",
-                    "title": "Démonstration",
-                    "concept": prompt,
-                    "narration_hint": "Démontre le concept",
-                },
-                {
-                    "order": 7,
-                    "phase": "exemple",
-                    "title": "Exemple simple",
-                    "concept": prompt,
-                    "narration_hint": "Résous un exemple simple",
-                },
-                {
-                    "order": 8,
-                    "phase": "exemple",
-                    "title": "Exemple intermédiaire",
-                    "concept": prompt,
-                    "narration_hint": "Résous un exemple plus complexe",
-                },
-                {
-                    "order": 9,
-                    "phase": "exemple",
-                    "title": "Exemple complexe",
-                    "concept": prompt,
-                    "narration_hint": "Résous un exemple avancé",
-                },
-                {
-                    "order": 10,
-                    "phase": "exercice",
-                    "title": "Exercice guidé",
-                    "concept": prompt,
-                    "narration_hint": "Résous un exercice pas à pas",
-                },
-                {
-                    "order": 11,
-                    "phase": "exercice",
-                    "title": "Exercice d'application",
-                    "concept": prompt,
-                    "narration_hint": "Propose un exercice à faire soi-même",
-                },
-                {
-                    "order": 12,
-                    "phase": "recapitulatif",
-                    "title": "Récapitulatif",
-                    "concept": prompt,
-                    "narration_hint": "Résume les points clés",
-                },
-            ],
-        }
