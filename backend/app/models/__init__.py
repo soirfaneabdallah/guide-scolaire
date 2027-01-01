@@ -22,6 +22,9 @@ from .book_like import BookLike
 from .comment_like import CommentLike
 from .video_comment import VideoComment
 from .password_reset_token import PasswordResetToken
+from .video_job import VideoJob
+from .video_quota import UserQuota
+from .video_quota_reservation import VideoQuotaReservation
 
 __all__ = [
     # Base
@@ -42,5 +45,8 @@ __all__ = [
     "BookComment",
     "BookLike",
     "CommentLike",
-    "PasswordResetToken"
+    "PasswordResetToken",
+    "VideoJob",
+    "UserQuota",
+    "VideoQuotaReservation",
 ]
