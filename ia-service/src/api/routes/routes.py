@@ -137,7 +137,7 @@ async def ask(request: AskRequest):
         concept=video_intent["concept"],
         needs_video_generation=video_intent["wants_video"],
         video_prompt=video_prompt,
-        model_used=os.getenv("OLLAMA_MODEL", "qwen2.5:1.5b"),
+        model_used=llm.active_model,
     )
 
 
@@ -173,8 +173,8 @@ async def status():
     model_ready = await llm.check_health()
     return {
         "status": "ok" if model_ready else "degraded",
-        "provider": "ollama",
-        "model": llm.MODEL,
+        "provider": llm.PROVIDER,
+        "model": llm.active_model,
         "model_ready": model_ready,
     }
 
@@ -194,7 +194,7 @@ async def ready():
             status_code=503,
             detail="Ollama ou le modèle configuré n'est pas prêt.",
         )
-    return {"status": "ready", "provider": "ollama", "model": llm.MODEL}
+    return {"status": "ready", "provider": llm.PROVIDER, "model": llm.active_model}
 
 
 @router.post("/clear")
