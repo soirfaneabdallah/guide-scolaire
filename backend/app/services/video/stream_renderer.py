@@ -242,6 +242,7 @@ class StreamRenderer:
         script_id: str,
         scenes: List[Dict],
         output_path: str,
+        language: str = "fr",
     ) -> bool:
         """
         Génère UN SEUL MP4 final avec :
@@ -271,7 +272,10 @@ class StreamRenderer:
 
                 # TTS
                 narration = scene.get("narration", "")
-                audio_bytes = await self.ia.synthesize_tts(text=narration)
+                audio_bytes = await self.ia.synthesize_tts(
+                    text=narration,
+                    lang=language,
+                )
                 if not audio_bytes:
                     raise RuntimeError(
                         f"Échec de la synthèse vocale pour la scène {i + 1}."
