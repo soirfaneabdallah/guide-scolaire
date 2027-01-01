@@ -17,13 +17,14 @@ from sqlalchemy.orm import Session
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from typing import Optional, List
-from datetime import datetime
+from datetime import datetime, timedelta
 import logging
 import traceback
 import uuid
 
 from ....core.database import get_db
 from ....core.paths import THUMBNAILS_DIR, VIDEO_STORAGE_DIR
+from ....core.security import create_media_token
 from ....core.dependencies import (
     get_current_active_user,
     get_current_user_from_query_or_header,
@@ -1072,6 +1073,43 @@ async def get_chapters_by_subject(
 # ============================================================
 # STREAM DE LA VIDÉO
 # ============================================================
+
+@router.post("/{script_id}/playback-token")
+async def create_video_playback_token(
+    script_id: str,
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    """Issue a short-lived token limited to a single stored video."""
+    video = db.query(VideoScript).filter(VideoScript.id == script_id).first()
+    if video is None:
+        raise HTTPException(status_code=404, detail="Vidéo non trouvée.")
+
+    _require_video_access(db, script_id, current_user)
+    scenes = video.scenes or []
+    if not scenes:
+        raise HTTPException(status_code=422, detail="Cette vidéo ne contient aucune scène.")
+
+    filename = StreamRenderer.cache_key(script_id, scenes)
+    media_path = VIDEO_STORAGE_DIR / filename
+    if not media_path.is_file() or media_path.stat().st_size <= 0:
+        raise HTTPException(
+            status_code=409,
+            detail="Le fichier vidéo n'est pas encore disponible.",
+        )
+
+    lifetime = timedelta(minutes=30)
+    media_token = create_media_token(
+        user_id=current_user.id,
+        media_id=script_id,
+        expires_delta=lifetime,
+    )
+    return {
+        "token": media_token,
+        "expires_in": int(lifetime.total_seconds()),
+        "media_type": "video/mp4",
+    }
+
 
 @router.get("/{script_id}/stream")
 async def stream_video(
