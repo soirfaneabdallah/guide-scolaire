@@ -23,7 +23,12 @@ class IAClient:
     """
     
     def __init__(self, base_url: Optional[str] = None):
-        self.base_url = base_url or settings.IA_SERVICE_URL
+        private_hostport = settings.IA_SERVICE_HOSTPORT
+        self.base_url = base_url or (
+            f"http://{private_hostport}".rstrip("/")
+            if private_hostport
+            else settings.IA_SERVICE_URL.rstrip("/")
+        )
         self.timeout = 180.0  # 3 minutes pour le modèle
         logger.info(f"🔗 IA Client connecté à: {self.base_url}")
     
