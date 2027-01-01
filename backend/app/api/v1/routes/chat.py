@@ -6,7 +6,6 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
 from typing import Optional, List, Dict, Any
-import httpx
 import logging
 import time
 import traceback
@@ -15,7 +14,7 @@ from ....core.database import get_db
 from ....core.dependencies import get_current_active_user
 from ....models.user import User
 from ....models.subject import Subject
-from ....services.ia_client import IAClient
+from ....services.ia_client import IAClient, IAServiceUnavailable
 from ....repositories.chat_repository import ChatRepository
 from ....repositories.subject_repository import SubjectRepository
 from ....api.v1.schemas.chat_schemas import (
@@ -161,42 +160,31 @@ async def ask_question(
                 use_agent = False
         
         if not use_agent:
-            # ✅ UTILISER LE LLM SIMPLE AVEC CONTEXTE
-            try:
-                ia_client = IAClient()
-                
-                result = await ia_client.ask(
-                    question=request.question,
-                    level=request.level,
-                    subject=subject.name if subject else None,
-                    history=history_formatted,  # ✅ CONTEXTE TRANSMIS
-                    session_id=f"user_{current_user.id}_subject_{subject.id}",
-                    turn_number=len(recent_messages) + 1
+            ia_client = IAClient()
+            result = await ia_client.ask(
+                question=request.question,
+                level=request.level,
+                subject=subject.name if subject else None,
+                history=history_formatted,
+                session_id=f"user_{current_user.id}_subject_{subject.id}",
+                turn_number=len(recent_messages) + 1,
+            )
+
+            answer = result.get("response") or result.get("answer")
+            if not isinstance(answer, str) or not answer.strip():
+                raise IAServiceUnavailable("Le modèle n'a pas fourni de réponse.")
+            if result.get("fallback") or result.get("error"):
+                raise IAServiceUnavailable(
+                    "Le service IA n'a pas produit de réponse vérifiée."
                 )
-                
-                processing_time = (time.time() - start_time) * 1000
-                answer = result.get("response") or result.get("answer") or "Je n'ai pas pu générer une réponse."
-                model_used = result.get("model_used") or result.get("model") or "qwen"
-                
-                logger.info(f"✅ LLM simple avec contexte: {len(history_formatted)} messages d'historique")
-                
-            except httpx.TimeoutException:
-                logger.error("⏰ Timeout du service IA")
-                answer = "Le service IA met trop de temps à répondre. Veuillez réessayer."
-                model_used = "timeout"
-                processing_time = 0
-                
-            except httpx.ConnectError:
-                logger.error("🔌 Connexion au service IA impossible")
-                answer = "Le service IA n'est pas disponible. Veuillez réessayer plus tard."
-                model_used = "unavailable"
-                processing_time = 0
-                
-            except Exception as e:
-                logger.error(f"❌ Erreur IA: {str(e)}")
-                answer = "Je n'ai pas pu générer une réponse. Veuillez réessayer."
-                model_used = "error"
-                processing_time = 0
+
+            processing_time = (time.time() - start_time) * 1000
+            model_used = result.get("model_used") or result.get("model") or "ollama"
+            logger.info(
+                "Réponse pédagogique obtenue (modèle=%s, durée=%.0f ms).",
+                model_used,
+                processing_time,
+            )
 
         # ✅ 5. Sauvegarder la réponse
         chat_repo.save_message(
@@ -218,27 +206,22 @@ async def ask_question(
             subject_slug=subject.slug,
         )
 
-    except Exception as e:
-        logger.error(f"❌ ERREUR: {type(e).__name__}: {e}")
-        logger.error(traceback.format_exc())
-        
-        try:
-            chat_repo.save_message(
-                user_id=current_user.id,
-                subject_id=subject.id if subject else 1,
-                content="Je n'ai pas pu générer une réponse.",
-                is_user=False,
-                level=request.level,
-                model_used="error",
-                is_error=True,
-            )
-        except:
-            pass
-        
+    except HTTPException:
+        raise
+    except IAServiceUnavailable as exc:
+        logger.warning("Tuteur indisponible : %s", exc)
+        # Do not persist a synthetic assistant message as if it were teaching.
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+            headers={"Retry-After": "10"},
+        ) from exc
+    except Exception as exc:
+        logger.exception("Échec du traitement du message pédagogique.")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Une erreur est survenue lors du traitement de la question."
-        )
+            detail="Une erreur technique est survenue. La réponse n'a pas été enregistrée.",
+        ) from exc
 
 
 # ============================================================
