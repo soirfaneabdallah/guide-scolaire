@@ -131,13 +131,22 @@ async def _process_video_job(job_id: str):
         job.started_at = datetime.utcnow()
         db.commit()
 
-        requested_scenes = 4
+        requested_duration = int(job.estimated_duration_seconds or 180)
+        requested_scenes = max(1, min(15, (requested_duration + 59) // 60))
+        subject = (
+            db.query(Subject).filter(Subject.id == job.subject_id).first()
+            if job.subject_id is not None
+            else None
+        )
 
         ia = IAServiceClient()
         script_data = await ia.generate_script(
             prompt=job.prompt_context,
-            duration_seconds=job.estimated_duration_seconds or 180,
+            duration_seconds=requested_duration,
             n_scenes=requested_scenes,
+            subject=subject.name if subject else "Général",
+            level=job.level or "4ème",
+            language=job.language or "fr",
         )
 
         if not script_data or not script_data.get("scenes"):
@@ -654,11 +663,7 @@ async def generate_video(
 
     duration = request.duration_seconds or 180
     selected_level = request.level or current_user.level or "3ème"
-    prompt_context = (
-        f"Matière : {subject.name}\n"
-        f"Niveau : {selected_level}\n"
-        f"Sujet : {request.prompt.strip()}"
-    )
+    prompt_context = request.prompt.strip()
     if request.answers:
         answer_lines = "\n".join(
             f"- {question_id} : {answer}"
@@ -678,6 +683,7 @@ async def generate_video(
         concept=None,
         subject_id=request.subject_id,
         level=selected_level,
+        language=request.language,
         status=JobStatusModel.PENDING,
         progress=0,
         estimated_duration_seconds=duration,
