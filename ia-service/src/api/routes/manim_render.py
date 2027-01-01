@@ -228,6 +228,9 @@ async def render_manim(
 
     if render_mode == "remote":
         renderer_url = os.getenv("MANIM_RENDERER_URL", "").strip().rstrip("/")
+        renderer_hostport = os.getenv("MANIM_RENDERER_HOSTPORT", "").strip()
+        if not renderer_url and renderer_hostport:
+            renderer_url = f"http://{renderer_hostport}"
         renderer_token = os.getenv("MANIM_RENDERER_TOKEN", "").strip()
         if not renderer_url or not renderer_token:
             raise HTTPException(
