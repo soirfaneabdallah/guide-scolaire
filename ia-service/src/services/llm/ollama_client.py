@@ -47,7 +47,8 @@ class OllamaClient:
         Returns:
             La réponse texte, ou None en cas d'échec.
         """
-        timeout = httpx.Timeout(300.0, connect=10.0, pool=10.0)\n        async with httpx.AsyncClient(timeout=timeout) as client:
+        timeout = httpx.Timeout(300.0, connect=10.0, pool=10.0)
+        async with httpx.AsyncClient(timeout=timeout) as client:
             try:
                 resp = await client.post(
                     f"{self.BASE_URL}/api/chat",
