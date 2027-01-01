@@ -19,6 +19,7 @@ from typing import Any
 
 from fastapi import APIRouter, Header, HTTPException
 from fastapi.responses import Response
+import httpx
 from pydantic import BaseModel, Field
 
 logger = logging.getLogger(__name__)
@@ -212,6 +213,85 @@ async def render_manim(
             exc,
         )
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    render_mode = os.getenv("MANIM_RENDER_MODE", "local").strip().lower()
+    environment = os.getenv("ENVIRONMENT", "development").strip().lower()
+
+    if environment == "production" and render_mode != "remote":
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Le rendu local n'est pas autorisé en production. "
+                "Configurez le service Manim isolé."
+            ),
+        )
+
+    if render_mode == "remote":
+        renderer_url = os.getenv("MANIM_RENDERER_URL", "").strip().rstrip("/")
+        renderer_token = os.getenv("MANIM_RENDERER_TOKEN", "").strip()
+        if not renderer_url or not renderer_token:
+            raise HTTPException(
+                status_code=503,
+                detail="Le service Manim isolé n'est pas entièrement configuré.",
+            )
+        try:
+            timeout = httpx.Timeout(360.0, connect=10.0, pool=10.0)
+            async with httpx.AsyncClient(timeout=timeout) as client:
+                remote_response = await client.post(
+                    f"{renderer_url}/render",
+                    json=request.model_dump(),
+                    headers={"X-Manim-Render-Token": renderer_token},
+                )
+                remote_response.raise_for_status()
+            media_type = remote_response.headers.get("content-type", "")
+            if not media_type.lower().startswith("video/mp4"):
+                raise HTTPException(
+                    status_code=502,
+                    detail="Le moteur Manim distant n'a pas retourné de MP4.",
+                )
+            if not remote_response.content or len(remote_response.content) > MAX_OUTPUT_BYTES:
+                raise HTTPException(
+                    status_code=502,
+                    detail="Le fichier retourné par le moteur Manim est invalide.",
+                )
+            return Response(
+                content=remote_response.content,
+                media_type="video/mp4",
+                headers={
+                    "Content-Disposition": 'inline; filename="scene.mp4"',
+                    "Cache-Control": "no-store",
+                    "Content-Length": str(len(remote_response.content)),
+                },
+            )
+        except HTTPException:
+            raise
+        except httpx.TimeoutException as exc:
+            raise HTTPException(
+                status_code=504,
+                detail="Le moteur Manim isolé n'a pas terminé dans le délai autorisé.",
+            ) from exc
+        except httpx.HTTPStatusError as exc:
+            logger.error(
+                "Renderer Manim distant HTTP %s: %s",
+                exc.response.status_code,
+                (exc.response.text or "")[:1200],
+            )
+            raise HTTPException(
+                status_code=502,
+                detail="Le moteur Manim isolé a refusé ou échoué le rendu.",
+            ) from exc
+        except httpx.HTTPError as exc:
+            logger.exception("Connexion au moteur Manim isolé impossible.")
+            raise HTTPException(
+                status_code=503,
+                detail="Le moteur Manim isolé est indisponible.",
+            ) from exc
+
+    if render_mode != "local":
+        raise HTTPException(
+            status_code=503,
+            detail="MANIM_RENDER_MODE doit être 'local' ou 'remote'.",
+        )
 
     async with _RENDER_SEMAPHORE:
         work_dir = Path(tempfile.gettempdir()) / f"manim_{uuid.uuid4().hex}"
