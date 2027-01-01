@@ -60,12 +60,18 @@ async def get_current_user_from_query_or_header(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    media_id = request.path_params.get("script_id")
+    script_id = request.path_params.get("script_id")
+    book_id = request.path_params.get("book_id")
+    media_id = (
+        f"book:{book_id}"
+        if book_id is not None
+        else str(script_id) if script_id is not None else None
+    )
     payload = decode_token(token, expected_type="media") if token else {}
     if (
         not payload
         or not media_id
-        or str(payload.get("media_id")) != str(media_id)
+        or str(payload.get("media_id")) != media_id
     ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
