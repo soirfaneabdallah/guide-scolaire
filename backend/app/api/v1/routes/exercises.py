@@ -245,7 +245,11 @@ def get_pending_reviews(
                 "question": exercise.question,
                 "answer": attempt.answer,
                 "student_id": attempt.user_id,
-                "student_name": attempt.user.full_name if attempt.user else "Élève",
+                "student_name": (
+                    " ".join(part for part in [attempt.user.first_name, attempt.user.last_name] if part).strip()
+                    if attempt.user and (attempt.user.first_name or attempt.user.last_name)
+                    else f"Élève #{attempt.user_id}"
+                ),
                 "attempt_number": attempt.attempt_number,
                 "submitted_at": attempt.submitted_at.isoformat() if attempt.submitted_at else None,
             }
@@ -395,6 +399,8 @@ def submit_exercise_attempt(
         ExerciseAttempt.submission_key == payload.submission_key,
     ).first()
     if existing is not None:
+        if existing.exercise_id != exercise.id:
+            raise HTTPException(status_code=409, detail="Cette clé de soumission a déjà été utilisée pour un autre exercice.")
         return _attempt_payload(existing, exercise)
 
     try:
@@ -435,6 +441,8 @@ def submit_exercise_attempt(
         if duplicate is None:
             logger.exception("Impossible d'enregistrer une tentative d'exercice.")
             raise HTTPException(status_code=500, detail="La réponse n'a pas pu être enregistrée.")
+        if duplicate.exercise_id != exercise.id:
+            raise HTTPException(status_code=409, detail="Cette clé de soumission a déjà été utilisée pour un autre exercice.")
         attempt = duplicate
 
     db.refresh(attempt)
