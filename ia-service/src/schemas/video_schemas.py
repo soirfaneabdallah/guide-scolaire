@@ -15,6 +15,7 @@ class Scene(BaseModel):
     """Une scène d'une vidéo pédagogique"""
     id: str
     order: int
+    phase: str = "explication"
     title: str
     concept: str
     manim_code: str
