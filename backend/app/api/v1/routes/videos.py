@@ -10,10 +10,12 @@ from fastapi import (
     status,
     Query,
     Request,
+    Header,
 )
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 from sqlalchemy import or_
+from sqlalchemy.exc import IntegrityError
 from typing import Optional, List
 from datetime import datetime
 import logging
@@ -618,61 +620,58 @@ async def get_video_quota(
 @router.post("/generate", response_model=VideoGenerationResponse)
 async def generate_video(
     request: VideoGenerationRequest,
-    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_active_user),
     db: Session = Depends(get_db),
+    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ):
-    """
-    Lance la génération d'une vidéo pédagogique.
+    """Create a durable video job; a separate worker performs all long work."""
+    if idempotency_key is not None:
+        idempotency_key = idempotency_key.strip()
+        if not idempotency_key or len(idempotency_key) > 128:
+            raise HTTPException(status_code=400, detail="Clé d'idempotence invalide.")
 
-    - Vérifie le quota
-    - Crée un job
-    - Lance le worker vidéo en arrière-plan (thread séparé)
-    """
-    logger.critical(
-        f"🚨🚨🚨 [API] POST /generate POUR user={current_user.email} 🚨🚨🚨"
-    )
-
-    # 1. Vérifier le quota
-    quota = db.query(UserQuota).filter_by(user_id=current_user.id).first()
-
-    if not quota:
-        quota = UserQuota(
-            user_id=current_user.id,
-            daily_limit_seconds=1800,
-            used_seconds_today=0,
+        existing = (
+            db.query(VideoQuotaReservation)
+            .filter(
+                VideoQuotaReservation.user_id == current_user.id,
+                VideoQuotaReservation.idempotency_key == idempotency_key,
+            )
+            .first()
         )
-        db.add(quota)
-        db.commit()
-        db.refresh(quota)
-    else:
-        if quota.reset_if_needed():
-            db.commit()
-            db.refresh(quota)
+        if existing is not None:
+            existing_job = db.query(VideoJob).filter(VideoJob.id == existing.job_id).first()
+            if existing_job is not None:
+                quota = db.query(UserQuota).filter_by(user_id=current_user.id).first()
+                remaining = (
+                    max(0, quota.daily_limit_seconds - quota.used_seconds_today)
+                    if quota is not None
+                    else 0
+                )
+                return VideoGenerationResponse(
+                    job_id=existing_job.id,
+                    status=existing_job.status.value,
+                    quota_remaining_seconds=remaining,
+                    quota_remaining_minutes=round(remaining / 60, 1),
+                    estimated_time_seconds=existing_job.estimated_duration_seconds,
+                    message="Cette demande a déjà été enregistrée.",
+                    video_url=existing_job.video_url,
+                )
 
-    if not quota.can_generate:
-        raise HTTPException(
-            status_code=403,
-            detail={
-                "code": "QUOTA_EXCEEDED",
-                "message": "Ton quota journalier de 30 min est atteint.",
-                "remaining_seconds": 0,
-            }
-        )
-
-    # 2. Vérifier la matière et intégrer les réponses de clarification au prompt.
     subject = db.query(Subject).filter(Subject.id == request.subject_id).first()
     if subject is None:
         raise HTTPException(status_code=422, detail="Matière introuvable.")
 
-    duration = request.duration_seconds or 180
+    duration = int(request.duration_seconds or 180)
+    if duration < 30 or duration > 600:
+        raise HTTPException(status_code=422, detail="Durée de vidéo invalide.")
+
     selected_level = request.level or current_user.level or "3ème"
     prompt_context = request.prompt.strip()
     if request.answers:
         answer_lines = "\n".join(
-            f"- {question_id} : {answer}"
+            f"- {question_id} : {answer.strip()}"
             for question_id, answer in request.answers.items()
-            if answer.strip()
+            if isinstance(answer, str) and answer.strip()
         )
         if answer_lines:
             prompt_context += (
@@ -680,44 +679,151 @@ async def generate_video(
                 f"{answer_lines}"
             )
 
-    # 3. Créer le job
-    job = VideoJob(
-        user_id=current_user.id,
-        prompt_context=prompt_context,
-        concept=None,
-        subject_id=request.subject_id,
-        level=selected_level,
-        language=request.language,
-        status=JobStatusModel.PENDING,
-        progress=0,
-        estimated_duration_seconds=duration,
-    )
+    # The row lock protects quota checks on PostgreSQL. The conditional UPDATE
+    # is also used so concurrent requests cannot overspend on databases that
+    # do not implement SELECT FOR UPDATE (notably local SQLite).
+    try:
+        quota = (
+            db.query(UserQuota)
+            .filter_by(user_id=current_user.id)
+            .with_for_update()
+            .first()
+        )
+        if quota is None:
+            quota = UserQuota(
+                user_id=current_user.id,
+                daily_limit_seconds=1800,
+                used_seconds_today=0,
+            )
+            db.add(quota)
+            try:
+                db.flush()
+            except IntegrityError:
+                db.rollback()
+                quota = (
+                    db.query(UserQuota)
+                    .filter_by(user_id=current_user.id)
+                    .with_for_update()
+                    .first()
+                )
+                if quota is None:
+                    raise
 
-    db.add(job)
-    db.commit()
-    db.refresh(job)
+        quota.reset_if_needed()
+        db.flush()
 
-    logger.critical(f"✅ [API] Job créé : {job.id}")
+        updated = (
+            db.query(UserQuota)
+            .filter(
+                UserQuota.id == quota.id,
+                UserQuota.used_seconds_today + duration <= UserQuota.daily_limit_seconds,
+            )
+            .update(
+                {
+                    UserQuota.used_seconds_today: UserQuota.used_seconds_today + duration,
+                    UserQuota.used_seconds_week: UserQuota.used_seconds_week + duration,
+                    UserQuota.used_seconds_month: UserQuota.used_seconds_month + duration,
+                },
+                synchronize_session=False,
+            )
+        )
+        if updated != 1:
+            db.rollback()
+            quota = db.query(UserQuota).filter_by(user_id=current_user.id).first()
+            remaining = (
+                max(0, quota.daily_limit_seconds - quota.used_seconds_today)
+                if quota is not None
+                else 0
+            )
+            raise HTTPException(
+                status_code=403,
+                detail={
+                    "code": "QUOTA_EXCEEDED",
+                    "message": "Votre quota restant ne permet pas cette durée de vidéo.",
+                    "remaining_seconds": remaining,
+                },
+            )
 
-    # 3. Lancer le worker dans un THREAD séparé
-    worker_thread = threading.Thread(
-        target=_run_worker_in_thread,
-        args=(job.id,),
-        daemon=True,
-        name=f"video-worker-{job.id[:8]}",
-    )
-    worker_thread.start()
+        db.refresh(quota)
 
-    logger.critical(f"🚀 [API] THREAD VIDÉO DÉMARRÉ : {worker_thread.name}")
+        job = VideoJob(
+            user_id=current_user.id,
+            prompt_context=prompt_context,
+            concept=None,
+            subject_id=request.subject_id,
+            level=selected_level,
+            language=request.language or "fr",
+            status=JobStatusModel.PENDING,
+            progress=0,
+            estimated_duration_seconds=duration,
+        )
+        db.add(job)
+        db.flush()
 
-    # 4. Retourner la réponse
+        reservation = VideoQuotaReservation(
+            job_id=job.id,
+            user_id=current_user.id,
+            reserved_seconds=duration,
+            idempotency_key=idempotency_key,
+            status="reserved",
+            quota_date=quota.quota_date,
+            week_start=quota.week_start,
+            month_start=quota.month_start,
+        )
+        db.add(reservation)
+        db.commit()
+        db.refresh(job)
+        db.refresh(quota)
+
+    except IntegrityError:
+        db.rollback()
+        if idempotency_key:
+            existing = (
+                db.query(VideoQuotaReservation)
+                .filter(
+                    VideoQuotaReservation.user_id == current_user.id,
+                    VideoQuotaReservation.idempotency_key == idempotency_key,
+                )
+                .first()
+            )
+            if existing is not None:
+                existing_job = db.query(VideoJob).filter(VideoJob.id == existing.job_id).first()
+                if existing_job is not None:
+                    quota = db.query(UserQuota).filter_by(user_id=current_user.id).first()
+                    remaining = max(
+                        0,
+                        quota.daily_limit_seconds - quota.used_seconds_today,
+                    ) if quota is not None else 0
+                    return VideoGenerationResponse(
+                        job_id=existing_job.id,
+                        status=existing_job.status.value,
+                        quota_remaining_seconds=remaining,
+                        quota_remaining_minutes=round(remaining / 60, 1),
+                        estimated_time_seconds=existing_job.estimated_duration_seconds,
+                        message="Cette demande a déjà été enregistrée.",
+                        video_url=existing_job.video_url,
+                    )
+        raise HTTPException(status_code=409, detail="La demande est déjà en cours ou en conflit.")
+    except HTTPException:
+        raise
+    except Exception:
+        db.rollback()
+        logger.exception("Impossible d'enregistrer la demande de génération vidéo.")
+        raise HTTPException(
+            status_code=503,
+            detail="Impossible d'enregistrer la génération pour le moment.",
+        )
+
     return VideoGenerationResponse(
         job_id=job.id,
-        status=job.status,
-        quota_remaining_seconds=quota.remaining_seconds,
-        quota_remaining_minutes=round(quota.remaining_seconds / 60, 1),
-        estimated_time_seconds=360,
-        message=f"🎬 Génération lancée !",
+        status=job.status.value,
+        quota_remaining_seconds=max(0, quota.daily_limit_seconds - quota.used_seconds_today),
+        quota_remaining_minutes=round(
+            max(0, quota.daily_limit_seconds - quota.used_seconds_today) / 60,
+            1,
+        ),
+        estimated_time_seconds=duration,
+        message="Demande enregistrée. La préparation démarre dans la file de traitement.",
     )
 
 
@@ -831,10 +937,15 @@ async def cancel_job(
     if not job:
         raise HTTPException(status_code=404, detail="Job non trouvé")
 
+    if job.status in (JobStatusModel.READY, JobStatusModel.FAILED, JobStatusModel.CANCELLED):
+        return {"message": "Le job est déjà terminé.", "status": job.status.value}
+
     job.status = JobStatusModel.CANCELLED
+    job.error_message = "Génération annulée par l'utilisateur."
+    _release_quota_reservation(db, job_id)
     db.commit()
 
-    return {"message": "Job annulé"}
+    return {"message": "Annulation demandée. Le worker arrêtera le traitement à la prochaine étape.", "status": job.status.value}
 
 
 # ============================================================
