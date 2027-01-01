@@ -47,7 +47,7 @@ class DashboardSidebar extends StatelessWidget {
           Expanded(
             child: _buildSubjectsList(isDark, provider, subjects, context, compact),
           ),
-          _buildFixedBottomMenu(isDark, provider, compact),
+          _buildFixedBottomMenu(isDark, provider, context, compact),
           SidebarProfile(isCompact: compact),
         ],
       ),
@@ -103,13 +103,17 @@ class DashboardSidebar extends StatelessWidget {
           isCompact: compact,
           isDark: isDark,
           isSelected: provider.selectedIndex == 0,
-          onTap: () => provider.selectTab(0),
+          onTap: () {
+            _closeDrawerIfOpen(context);
+            provider.selectTab(0);
+          },
         ),
         const SizedBox(height: 8),
         _AddSubjectButton(
           isCompact: compact,
           isDark: isDark,
           onTap: () {
+            _closeDrawerIfOpen(context);
             _showAddSubjectDialog(context, provider);
           },
         ),
@@ -212,12 +216,15 @@ class DashboardSidebar extends StatelessWidget {
             isSelected: provider.selectedSubjectSlug == subject.slug &&
                 provider.selectedIndex == 0,
             onTap: () {
-              provider.selectSubject(subject); // ✅ Accepte un Subject
+              _closeDrawerIfOpen(context);
+              provider.selectSubject(subject);
             },
             onEdit: () {
+              _closeDrawerIfOpen(context);
               _showEditSubjectDialog(context, provider, subject);
             },
             onDelete: () {
+              _closeDrawerIfOpen(context);
               _showDeleteSubjectDialog(context, provider, subject);
             },
           );
@@ -229,6 +236,7 @@ class DashboardSidebar extends StatelessWidget {
   Widget _buildFixedBottomMenu(
     bool isDark,
     DashboardProvider provider,
+    BuildContext context,
     bool compact,
   ) {
     return Column(
@@ -250,7 +258,10 @@ class DashboardSidebar extends StatelessWidget {
           isCompact: compact,
           isDark: isDark,
           isSelected: provider.selectedIndex == 2,
-          onTap: () => provider.selectTab(2),
+          onTap: () {
+            _closeDrawerIfOpen(context);
+            provider.selectTab(2);
+          },
         ),
         _SidebarItem(
           icon: Icons.draw_outlined,
@@ -259,7 +270,10 @@ class DashboardSidebar extends StatelessWidget {
           isCompact: compact,
           isDark: isDark,
           isSelected: provider.selectedIndex == 3,
-          onTap: () => provider.selectTab(3),
+          onTap: () {
+            _closeDrawerIfOpen(context);
+            provider.selectTab(3);
+          },
         ),
         _SidebarItem(
           icon: Icons.library_books_outlined,
@@ -268,11 +282,27 @@ class DashboardSidebar extends StatelessWidget {
           isCompact: compact,
           isDark: isDark,
           isSelected: provider.selectedIndex == 4,
-          onTap: () => provider.selectTab(4),
+          onTap: () {
+            _closeDrawerIfOpen(context);
+            provider.selectTab(4);
+          },
         ),
         const SizedBox(height: 4),
       ],
     );
+  }
+
+  // ============================================================
+  // DRAWER RESPONSIVE
+  // ============================================================
+
+  /// Ferme le tiroir mobile après une sélection. Sur desktop, le menu est
+  /// intégré à la mise en page et cette méthode ne fait rien.
+  void _closeDrawerIfOpen(BuildContext context) {
+    final scaffold = Scaffold.maybeOf(context);
+    if (scaffold != null && scaffold.isDrawerOpen) {
+      scaffold.closeDrawer();
+    }
   }
 
   // ============================================================
