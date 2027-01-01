@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mockito/mockito.dart';
 import 'package:guide_scolaire/features/chat/domain/entities/message.dart';
@@ -63,6 +65,44 @@ void main() {
       subjectId: 1,
     );
     await provider.loadHistory();
+  });
+
+  test('sendInitialQuestion waits for history and is sent only once', () async {
+    final historyCompleter = Completer<List<Message>>();
+    var sentMessages = 0;
+    repository.onGetHistory = ({required int subjectId, int limit = 100, int offset = 0}) {
+      return historyCompleter.future;
+    };
+    final contextualProvider = ChatProvider(
+      chatRepository: repository,
+      authProvider: FakeAuthProvider(),
+      subjectId: 9,
+    );
+    repository.onSendMessage = ({required String question, required int subjectId}) async {
+      expect(subjectId, 9);
+      expect(question, 'Aide-moi avec un indice progressif.');
+      sentMessages++;
+      return Message(
+        id: 'context-answer',
+        content: 'Commençons par identifier les données.',
+        isUser: false,
+        timestamp: DateTime.now(),
+      );
+    };
+
+    final sending = contextualProvider.sendInitialQuestion(
+      'Aide-moi avec un indice progressif.',
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(sentMessages, 0);
+
+    historyCompleter.complete(<Message>[]);
+    await sending;
+    await contextualProvider.sendInitialQuestion('Ne pas envoyer une seconde fois.');
+
+    expect(sentMessages, 1);
+    expect(contextualProvider.messages.length, 2);
+    contextualProvider.dispose();
   });
 
   test('sendMessage adds the user message and repository response', () async {
