@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../core/constants/app_colors.dart';
+import '../../../../core/routing/app_routes.dart';
 import '../../data/models/exercice.dart';
 import '../../providers/exercices_provider.dart';
 
@@ -176,6 +177,30 @@ class _ExerciceDetailScreenState extends State<ExerciceDetailScreen> {
                     ),
                   ],
                   const SizedBox(height: 18),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.pushNamed(
+                          context,
+                          AppRoutes.chat,
+                          arguments: {
+                            'question':
+                                'Je travaille sur cet exercice : ${exercise.title}. '
+                                'Voici la consigne : ${exercise.question}. '
+                                'Mon niveau est ${exercise.level}. '
+                                'Aide-moi avec un indice progressif et une question qui me guide, '
+                                'sans donner directement la solution.',
+                            'subjectId': exercise.subjectId,
+                            'subjectName': exercise.subject,
+                          },
+                        );
+                      },
+                      icon: const Icon(Icons.psychology_outlined),
+                      label: const Text('Demander un indice au tuteur IA'),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
                   _Panel(
                     surface: surface,
                     border: border,
